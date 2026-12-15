@@ -12332,7 +12332,7 @@ button.execCard.execMapCard:hover {
 
 .adminSectionTabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 7px;
   border: 1px solid var(--line);
@@ -12648,6 +12648,278 @@ button.execCard.execMapCard:hover {
   margin-top: 18px;
 }
 
+/* Consulta administrativa de licencas */
+.adminLicensesPage {
+  display: grid;
+  gap: 16px;
+}
+
+.adminKpis.licenseKpis article.attention {
+  border-color: #fed7aa;
+  background: linear-gradient(180deg, #fff, #fff7ed);
+}
+
+.adminKpis.licenseKpis article.attention svg {
+  color: #ea580c;
+}
+
+.adminLicenseFilters {
+  grid-template-columns: minmax(300px, 1fr) 190px 170px auto;
+}
+
+.adminLicenseLookup,
+.adminLicenseLoading,
+.adminLicenseError {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+}
+
+.adminLicenseLookup.found {
+  border-color: #a7f3d0;
+  color: #047857;
+  background: #ecfdf5;
+}
+
+.adminLicenseLookup.empty,
+.adminLicenseError {
+  border-color: #fecaca;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.adminLicenseLookup span,
+.adminLicenseLookup b,
+.adminLicenseLookup small,
+.adminLicenseLoading span,
+.adminLicenseLoading b,
+.adminLicenseLoading small,
+.adminLicenseError span,
+.adminLicenseError b,
+.adminLicenseError small {
+  display: block;
+  min-width: 0;
+}
+
+.adminLicenseLookup small,
+.adminLicenseLoading small,
+.adminLicenseError small {
+  margin-top: 2px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.adminLicenseLoading svg {
+  color: var(--brand, #0f766e);
+  animation: adminLicenseSpin 1s linear infinite;
+}
+
+@keyframes adminLicenseSpin {
+  to { transform: rotate(360deg); }
+}
+
+.adminLicenseError .btn {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.adminLicenseDirectory {
+  margin: 0;
+}
+
+.adminLicenseTable {
+  display: grid;
+  border: 1px solid #dbe4ef;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.adminLicenseTableHead,
+.adminLicenseTable > article {
+  display: grid;
+  grid-template-columns: minmax(220px, .9fr) minmax(175px, .55fr) minmax(360px, 1.45fr) minmax(120px, auto);
+  gap: 14px;
+  align-items: center;
+}
+
+.adminLicenseTableHead {
+  padding: 10px 14px;
+  color: #64748b;
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 950;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.adminLicenseTable > article {
+  min-width: 0;
+  padding: 13px 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.adminLicenseTable > article.duplicate {
+  background: linear-gradient(90deg, #fff7ed, #fff 42%);
+}
+
+.adminLicenseFarm {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.adminLicenseFarmIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--brand, #0f766e);
+  background: var(--brand3, #ecfdf5);
+}
+
+.adminLicenseFarm > span:last-child,
+.adminLicenseFarm b,
+.adminLicenseFarm small {
+  min-width: 0;
+  display: block;
+}
+
+.adminLicenseFarm b {
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.adminLicenseFarm small {
+  margin: 3px 0 7px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.adminLicenseFarm .centralPill {
+  display: inline-flex;
+  font-style: normal;
+}
+
+.adminLicenseNumber,
+.adminLicenseAccess {
+  min-width: 0;
+}
+
+.adminLicenseNumber > small,
+.adminLicenseAccess small {
+  display: block;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.adminLicenseNumber > span {
+  min-width: 0;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.adminLicenseNumber strong {
+  min-width: 0;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.adminLicenseNumber .iconBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex: 0 0 auto;
+}
+
+.adminLicenseNumber em {
+  display: block;
+  margin-top: 4px;
+  color: #94a3b8;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 750;
+}
+
+.adminLicenseAccess {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.adminLicenseAccess > span {
+  min-width: 0;
+  position: relative;
+  border-left: 1px solid #e2e8f0;
+  padding-left: 9px;
+}
+
+.adminLicenseAccess b {
+  min-width: 0;
+  margin-top: 4px;
+  display: inline-block;
+  max-width: calc(100% - 25px);
+  color: #334155;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.adminLicenseAccess button {
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: 7px;
+  display: inline-grid;
+  place-items: center;
+  color: #64748b;
+  background: #f1f5f9;
+  vertical-align: middle;
+}
+
+.adminLicenseAccess button:hover {
+  color: var(--brand, #0f766e);
+  background: var(--brand3, #ecfdf5);
+}
+
+.adminLicensePassword {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.adminLicenseStatus {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.adminLicenseStatus .status {
+  white-space: nowrap;
+}
+
+.adminLicenseSecurity {
+  margin: -4px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
 @media (max-width: 1050px) {
   .adminFilters {
     grid-template-columns: 1fr 1fr;
@@ -12681,6 +12953,21 @@ button.execCard.execMapCard:hover {
 
   .accessGroupForm .btn {
     width: 100%;
+  }
+
+  .adminLicenseTableHead,
+  .adminLicenseTable > article {
+    grid-template-columns: minmax(210px, .9fr) minmax(170px, .6fr) minmax(260px, 1fr);
+  }
+
+  .adminLicenseTableHead > span:last-child,
+  .adminLicenseStatus {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .adminLicenseAccess {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -12767,6 +13054,58 @@ button.execCard.execMapCard:hover {
 
   .accessGroupAdd > select:first-child {
     grid-column: 1 / -1;
+  }
+
+  .adminLicenseTableHead {
+    display: none;
+  }
+
+  .adminLicenseTable {
+    border: 0;
+    gap: 10px;
+    overflow: visible;
+    background: transparent;
+  }
+
+  .adminLicenseTable > article {
+    grid-template-columns: 1fr;
+    gap: 13px;
+    border: 1px solid #dbe4ef;
+    border-radius: 17px;
+    background: #fff;
+  }
+
+  .adminLicenseTable > article.duplicate {
+    border-color: #fed7aa;
+  }
+
+  .adminLicenseAccess {
+    grid-template-columns: 1fr;
+  }
+
+  .adminLicenseAccess > span {
+    border-left: 0;
+    border-top: 1px solid #e2e8f0;
+    padding: 8px 0 0;
+  }
+
+  .adminLicenseStatus {
+    grid-column: auto;
+  }
+
+  .adminLicenseError {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .adminLicenseError .btn {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .adminLicenseSecurity {
+    align-items: flex-start;
+    text-align: left;
   }
 }
 

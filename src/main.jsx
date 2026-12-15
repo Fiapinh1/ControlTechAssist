@@ -13,7 +13,7 @@ import {
   ClipboardX, CircleAlert, Cable, Zap, Settings, Clock, Check, PlayCircle, Info,
   ClipboardPenLine, LifeBuoy, FileDown, Antenna, Gauge, ScanLine, Globe2, Filter, LocateFixed, Printer, Share2,
   BrickWall, Trees, Mountain, Warehouse, Signal, SignalLow, SignalZero, CloudOff, RefreshCw, Copy, UserCheck,
-  Image as ImageIcon, Camera, Upload, Eye, EyeOff, Link2, Milk, Mail, Maximize2, Minimize2, EllipsisVertical, UsersRound
+  Image as ImageIcon, Camera, Upload, Eye, EyeOff, Link2, Milk, Mail, Maximize2, Minimize2, EllipsisVertical, UsersRound, KeyRound
 } from 'lucide-react';
 import './styles.css';
 import appLogo from './assets/brand/controltech-logo.png';
@@ -24,7 +24,7 @@ import genexLogo from '../LOGO_GENEX.png';
 import urusLogo from '../LOGO_URUS.png';
 import { SOURCES, INSTALL_GUIDES, SYMPTOMS, LED_DIAGNOSTICS, CAN_ERRORS, SUPPORT_CHECKS, QUICK_CHECKLISTS } from './data/manualContent.js';
 
-const APP_VERSION = '3.0.28';
+const APP_VERSION = '3.0.29';
 const LOCAL_MODE_KEY = 'cta_allow_local_mode';
 const APP_CONTEXT_KEY = 'cta_last_context';
 const FARM_VIEW_KEY = 'cta_farm_view_mode';
@@ -1238,6 +1238,7 @@ const autoServiceStatus = (inicio, fim, fallback = 'Não iniciada') => {
 function useData(user, localMode=false){
   const [fazendas,setFazendas]=useState([]), [equipamentos,setEquipamentos]=useState([]), [visitas,setVisitas]=useState([]), [checklists,setChecklists]=useState([]), [diagnosticos,setDiagnosticos]=useState([]), [planejamentos,setPlanejamentos]=useState([]), [obstaculos,setObstaculos]=useState([]), [testesCobertura,setTestesCobertura]=useState([]), [evidencias,setEvidencias]=useState([]), [fazendaMembros,setFazendaMembros]=useState([]), [dadosRestritos,setDadosRestritos]=useState([]), [integrationLinks,setIntegrationLinks]=useState([]);
   const [profiles,setProfiles]=useState([]), [adminLogs,setAdminLogs]=useState([]), [accessGroups,setAccessGroups]=useState([]), [accessGroupMembers,setAccessGroupMembers]=useState([]), [farmGroups,setFarmGroups]=useState([]);
+  const [adminLicenseCredentials,setAdminLicenseCredentials]=useState([]), [adminLicensesLoading,setAdminLicensesLoading]=useState(false), [adminLicensesLoaded,setAdminLicensesLoaded]=useState(false), [adminLicensesError,setAdminLicensesError]=useState('');
   const [currentProfile,setCurrentProfile]=useState(null);
   const [loading,setLoading]=useState(false);
   const [dbStatus,setDbStatus]=useState({
@@ -1329,6 +1330,30 @@ function useData(user, localMode=false){
     return {ok:true};
   }
 
+  async function loadAdminLicenseCredentials(profile=currentProfile){
+    if(!cloud || !isAppAdminProfile(profile)){
+      setAdminLicenseCredentials([]);
+      setAdminLicensesError('');
+      setAdminLicensesLoaded(false);
+      return {ok:false};
+    }
+    setAdminLicensesLoading(true);
+    setAdminLicensesError('');
+    const {data:rows,error}=await supabase.rpc('list_admin_license_credentials');
+    if(error){
+      console.warn('Licenças administrativas não carregadas:',error.message);
+      setAdminLicenseCredentials([]);
+      setAdminLicensesError(error.message||'Não foi possível consultar as licenças.');
+      setAdminLicensesLoaded(true);
+      setAdminLicensesLoading(false);
+      return {ok:false,error};
+    }
+    setAdminLicenseCredentials(rows||[]);
+    setAdminLicensesLoaded(true);
+    setAdminLicensesLoading(false);
+    return {ok:true,data:rows||[]};
+  }
+
   async function loadAccessGroups(){
     if(!cloud){
       setAccessGroups([]);
@@ -1390,12 +1415,15 @@ function useData(user, localMode=false){
         if(!restritos.error)setDadosRestritos(restritos.data||[]);else{console.warn('Dados restritos não carregados:',restritos.error.message);setDadosRestritos([]);}
         const links = await supabase.from('external_integration_links').select('*').eq('provider','routine-assist').eq('entity_type','fazenda').order('created_at',{ascending:false});
         if(!links.error)setIntegrationLinks(links.data||[]);else{console.warn('Links de integração não carregados:',links.error.message);setIntegrationLinks([]);}
-        if(isAppAdminProfile(profile)) await loadAdminDirectory(profile); else { setProfiles([]); setAdminLogs([]); }
+        if(isAppAdminProfile(profile)) await loadAdminDirectory(profile); else { setProfiles([]); setAdminLogs([]); setAdminLicenseCredentials([]); setAdminLicensesError(''); setAdminLicensesLoaded(false); }
         setOk();
       } else {
         setFazendas(loadLocal('cta_fazendas').map(normalizeFarmRow)); setEquipamentos(loadLocal('cta_equipamentos')); setVisitas(loadLocal('cta_visitas')); setChecklists(loadLocal('cta_checklists')); setDiagnosticos(loadLocal('cta_diagnosticos')); setPlanejamentos(loadLocal('cta_planejamentos')); setObstaculos(loadLocal('cta_obstaculos')); setTestesCobertura(loadLocal('cta_testes_cobertura')); setEvidencias(loadLocal('cta_evidencias')); setFazendaMembros([]); setDadosRestritos(loadLocal('cta_dados_restritos'));
         setProfiles([]);
         setAdminLogs([]);
+        setAdminLicenseCredentials([]);
+        setAdminLicensesError('');
+        setAdminLicensesLoaded(false);
         setIntegrationLinks([]);
         setAccessGroups([]);
         setAccessGroupMembers([]);
@@ -1851,8 +1879,8 @@ function useData(user, localMode=false){
   const appAdmin = isAppAdminProfile(currentUserProfile);
   return {
     cloud, loading, dbStatus, testConnection,
-    userId:user?.id, currentUser:currentUserProfile, currentProfile, isAppAdmin:appAdmin, empresaAcesso, allowedCentrais:allowedCentraisForAccess(empresaAcesso), fazendas, equipamentos, visitas, checklists, diagnosticos, planejamentos, obstaculos, testesCobertura, evidencias, fazendaMembros, farmGroups, accessGroups, accessGroupMembers, dadosRestritos, integrationLinks, profiles, adminLogs,
-    shareFarm, updateFarmMember, removeFarmMember, updateFarmGroup, removeFarmGroup, uploadEvidencias, saveEvidencia, delEvidencia, saveDadosRestritos, saveCurrentProfile, updateCurrentUserPassword, saveAdminProfile, resetAdminUserPassword, saveAccessGroup, addAccessGroupMember, updateAccessGroupMember, removeAccessGroupMember, refreshAdminData:()=>Promise.all([loadAdminDirectory(currentProfile),loadAccessGroups()]), promoteFirstAdmin,
+    userId:user?.id, currentUser:currentUserProfile, currentProfile, isAppAdmin:appAdmin, empresaAcesso, allowedCentrais:allowedCentraisForAccess(empresaAcesso), fazendas, equipamentos, visitas, checklists, diagnosticos, planejamentos, obstaculos, testesCobertura, evidencias, fazendaMembros, farmGroups, accessGroups, accessGroupMembers, dadosRestritos, integrationLinks, profiles, adminLogs, adminLicenseCredentials, adminLicensesLoading, adminLicensesLoaded, adminLicensesError,
+    shareFarm, updateFarmMember, removeFarmMember, updateFarmGroup, removeFarmGroup, uploadEvidencias, saveEvidencia, delEvidencia, saveDadosRestritos, saveCurrentProfile, updateCurrentUserPassword, saveAdminProfile, resetAdminUserPassword, saveAccessGroup, addAccessGroupMember, updateAccessGroupMember, removeAccessGroupMember, loadAdminLicenseCredentials, refreshAdminData:()=>Promise.all([loadAdminDirectory(currentProfile),loadAccessGroups()]), promoteFirstAdmin,
     saveFazenda: r => upsert('fazendas', setFazendas, 'cta_fazendas', normalizeFarmRow(withExistingOwner(fazendas,r))),
     saveEquipamento: r => upsert('equipamentos', setEquipamentos, 'cta_equipamentos', withExistingOwner(equipamentos,r)),
     saveVisita: r => upsert('visitas', setVisitas, 'cta_visitas', withExistingOwner(visitas,r)),
@@ -4212,8 +4240,8 @@ function GerencialUsuarios({data}){
   const profileById=Object.fromEntries(users.map(profile=>[profile.id,profile]));
   const resetFilters=()=>{setQ('');setCentral('Todas');setRole('Todos');setStatus('Todos')};
   return <div className="adminUsersPage">
-    <PageHead eyebrow="Gerencial" title="Usuários e grupos">
-      <button className="btn light" onClick={data.refreshAdminData}><RefreshCw size={18}/> Atualizar</button>
+    <PageHead eyebrow="Gerencial" title="Administração do app">
+      <button className="btn light" onClick={()=>section==='licencas'?data.loadAdminLicenseCredentials?.():data.refreshAdminData?.()}><RefreshCw size={18}/> Atualizar</button>
     </PageHead>
     <section className="adminHero">
       <div>
@@ -4226,6 +4254,7 @@ function GerencialUsuarios({data}){
     <div className="adminSectionTabs" role="tablist" aria-label="Áreas gerenciais">
       <button type="button" role="tab" aria-selected={section==='usuarios'} className={section==='usuarios'?'active':''} onClick={()=>setSection('usuarios')}><UserCheck size={18}/><span><b>Usuários</b><small>Contas e permissões</small></span></button>
       <button type="button" role="tab" aria-selected={section==='grupos'} className={section==='grupos'?'active':''} onClick={()=>setSection('grupos')}><UsersRound size={18}/><span><b>Grupos de acesso</b><small>Equipes e compartilhamentos</small></span></button>
+      <button type="button" role="tab" aria-selected={section==='licencas'} className={section==='licencas'?'active':''} onClick={()=>setSection('licencas')}><KeyRound size={18}/><span><b>Licenças</b><small>Uso e credenciais</small></span></button>
     </div>
     {section==='usuarios'&&<><div className="adminKpis">
       <article><UserCheck size={20}/><span>Usuários</span><b>{stats.total}</b><small>{stats.active} ativo(s)</small></article>
@@ -4256,6 +4285,77 @@ function GerencialUsuarios({data}){
     </div>
     </>}
     {section==='grupos'&&<AccessGroupsPanel data={data}/>}
+    {section==='licencas'&&<AdminLicensesPanel data={data}/>}
+  </div>
+}
+
+function AdminLicensesPanel({data}){
+  const [query,setQuery]=useState(''),[central,setCentral]=useState('Todas'),[usage,setUsage]=useState('Todos'),[revealed,setRevealed]=useState(()=>new Set());
+  const requestedRef=useRef(false);
+  useEffect(()=>{
+    if(!requestedRef.current&&!data.adminLicensesLoaded&&!data.adminLicensesLoading){
+      requestedRef.current=true;
+      data.loadAdminLicenseCredentials?.();
+    }
+  },[data.adminLicensesLoaded,data.adminLicensesLoading]);
+  const rows=data.adminLicenseCredentials||[];
+  const licenseKey=value=>normalizeText(value).replace(/[^a-z0-9]/g,'');
+  const centralOptions=[...new Set(rows.map(row=>row.central).filter(Boolean))].sort((a,b)=>centralOfficialName(a).localeCompare(centralOfficialName(b),'pt-BR'));
+  const search=normalizeText(query);
+  const filtered=rows.filter(row=>{
+    const hasLicense=Boolean(String(row.numero_licenca||'').trim());
+    const duplicates=Number(row.license_usage_count||0)>1;
+    const matchesSearch=!search||normalizeText([row.numero_licenca,row.fazenda_nome,row.sistema,row.usuario_service,row.cidade,row.estado_uf,row.central].join(' ')).includes(search);
+    const matchesCentral=central==='Todas'||row.central===central;
+    const matchesUsage=usage==='Todos'||(usage==='Em uso'&&hasLicense)||(usage==='Duplicadas'&&duplicates)||(usage==='Sem licença'&&!hasLicense);
+    return matchesSearch&&matchesCentral&&matchesUsage;
+  });
+  const licensedRows=rows.filter(row=>String(row.numero_licenca||'').trim());
+  const duplicateKeys=new Set(licensedRows.filter(row=>Number(row.license_usage_count||0)>1).map(row=>licenseKey(row.numero_licenca)));
+  const domainCount=new Set(rows.map(row=>normalizeText(row.sistema)).filter(Boolean)).size;
+  const togglePassword=id=>setRevealed(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next});
+  const copyValue=async(label,value)=>{
+    if(!String(value||'').trim()){notify(`${label} não informado.`,'warning');return;}
+    try{await navigator.clipboard.writeText(String(value));notify(`${label} copiado.`);}catch{notify('Não foi possível copiar automaticamente.','error');}
+  };
+  const resetFilters=()=>{setQuery('');setCentral('Todas');setUsage('Todos')};
+  return <div className="adminLicensesPage">
+    <div className="adminKpis licenseKpis">
+      <article><KeyRound size={20}/><span>Licenças em uso</span><b>{licensedRows.length}</b><small>{new Set(licensedRows.map(row=>licenseKey(row.numero_licenca))).size} número(s) único(s)</small></article>
+      <article><Building2 size={20}/><span>Fazendas</span><b>{rows.length}</b><small>com dados restritos</small></article>
+      <article className={duplicateKeys.size?'attention':''}><AlertTriangle size={20}/><span>Duplicadas</span><b>{duplicateKeys.size}</b><small>{duplicateKeys.size?'revisão recomendada':'nenhuma repetição'}</small></article>
+      <article><Globe2 size={20}/><span>Domínios</span><b>{domainCount}</b><small>sistemas cadastrados</small></article>
+    </div>
+    <section className="panel adminFilters adminLicenseFilters">
+      <div className="adminSearch"><Search size={18}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar licença, fazenda, domínio ou usuário service" autoComplete="off"/></div>
+      <select value={central} onChange={event=>setCentral(event.target.value)} aria-label="Filtrar licenças por central"><option>Todas</option>{centralOptions.map(item=><option key={item} value={item}>{centralOfficialName(item)}</option>)}</select>
+      <select value={usage} onChange={event=>setUsage(event.target.value)} aria-label="Filtrar situação da licença"><option>Todos</option><option>Em uso</option><option>Duplicadas</option><option>Sem licença</option></select>
+      <button type="button" className="btn light" onClick={resetFilters}>Limpar</button>
+    </section>
+    {query&&<div className={`adminLicenseLookup ${filtered.length?'found':'empty'}`} role="status">{filtered.length?<><BadgeCheck size={18}/><span><b>{filtered.length} registro(s) encontrado(s)</b><small>Confira abaixo em quais fazendas a licença ou credencial está sendo utilizada.</small></span></>:<><AlertTriangle size={18}/><span><b>Nenhum registro encontrado</b><small>Essa licença não aparece nas credenciais disponíveis para sua central.</small></span></>}</div>}
+    <section className="panel adminLicenseDirectory">
+      <div className="sectionTitle"><div><span className="eyebrow">Consulta centralizada</span><h2><KeyRound size={20}/> Licenças cadastradas</h2></div><span className="pill">{filtered.length} registro(s)</span></div>
+      {data.adminLicensesLoading&&<div className="adminLicenseLoading"><RefreshCw size={21}/><span><b>Consultando credenciais</b><small>Carregando dados protegidos do Supabase...</small></span></div>}
+      {!data.adminLicensesLoading&&data.adminLicensesError&&<div className="adminLicenseError"><AlertTriangle size={20}/><span><b>Não foi possível carregar as licenças</b><small>{data.adminLicensesError}</small></span><button type="button" className="btn light" onClick={()=>data.loadAdminLicenseCredentials?.()}><RefreshCw size={16}/> Tentar novamente</button></div>}
+      {!data.adminLicensesLoading&&!data.adminLicensesError&&filtered.length>0&&<div className="adminLicenseTable" role="table" aria-label="Licenças e credenciais cadastradas">
+        <div className="adminLicenseTableHead" role="row"><span>Fazenda</span><span>Licença</span><span>Credenciais de serviço</span><span>Situação</span></div>
+        {filtered.map(row=>{
+          const hasLicense=Boolean(String(row.numero_licenca||'').trim()),duplicateCount=Number(row.license_usage_count||0),visible=revealed.has(row.id);
+          return <article key={row.id} className={duplicateCount>1?'duplicate':''} role="row">
+            <div className="adminLicenseFarm" role="cell"><span className="adminLicenseFarmIcon"><Building2 size={19}/></span><span><b>{row.fazenda_nome||'Fazenda sem nome'}</b><small>{[row.cidade,row.estado_uf].filter(Boolean).join(' / ')||'Local não informado'}</small><em className={`centralPill ${centralTone(row.central)}`}>{centralOfficialName(row.central)}</em></span></div>
+            <div className="adminLicenseNumber" role="cell"><small>Número da licença</small><span><strong>{row.numero_licenca||'Não informado'}</strong>{hasLicense&&<button type="button" className="iconBtn" onClick={()=>copyValue('Licença',row.numero_licenca)} title="Copiar número da licença" aria-label={`Copiar licença de ${row.fazenda_nome}`}><Copy size={15}/></button>}</span><em>Atualizado em {brDate(row.updated_at)}</em></div>
+            <div className="adminLicenseAccess" role="cell">
+              <span><small>Domínio / sistema</small><b>{row.sistema||'Não informado'}</b>{row.sistema&&<button type="button" onClick={()=>copyValue('Domínio',row.sistema)} title="Copiar domínio"><Copy size={14}/></button>}</span>
+              <span><small>Usuário service</small><b>{row.usuario_service||'Não informado'}</b>{row.usuario_service&&<button type="button" onClick={()=>copyValue('Usuário service',row.usuario_service)} title="Copiar usuário service"><Copy size={14}/></button>}</span>
+              <span><small>Senha service</small><b className="adminLicensePassword">{row.senha_service?(visible?row.senha_service:'••••••••••'):'Não informada'}</b>{row.senha_service&&<><button type="button" onClick={()=>togglePassword(row.id)} title={visible?'Ocultar senha':'Mostrar senha'} aria-label={`${visible?'Ocultar':'Mostrar'} senha de ${row.fazenda_nome}`}>{visible?<EyeOff size={15}/>:<Eye size={15}/>}</button><button type="button" onClick={()=>copyValue('Senha service',row.senha_service)} title="Copiar senha"><Copy size={14}/></button></>}</span>
+            </div>
+            <div className="adminLicenseStatus" role="cell">{!hasLicense?<span className="status warn">Sem licença</span>:duplicateCount>1?<span className="status danger"><AlertTriangle size={13}/> Em {duplicateCount} fazendas</span>:<span className="status ok"><CheckCircle2 size={13}/> Em uso</span>}</div>
+          </article>
+        })}
+      </div>}
+      {!data.adminLicensesLoading&&!data.adminLicensesError&&!filtered.length&&<Empty icon={KeyRound} title={rows.length?'Nenhum registro no filtro':'Nenhuma credencial cadastrada'} text={rows.length?'Ajuste a busca ou limpe os filtros para visualizar outros registros.':'Os dados aparecerão aqui depois que forem salvos na área restrita de uma fazenda.'}/>}
+    </section>
+    <p className="adminLicenseSecurity"><ShieldCheck size={16}/> Área exclusiva para administradores. Senhas permanecem ocultas até uma ação explícita.</p>
   </div>
 }
 
