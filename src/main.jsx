@@ -23,8 +23,9 @@ import altaLogo from '../LOGO_ALTA.png';
 import genexLogo from '../LOGO_GENEX.png';
 import urusLogo from '../LOGO_URUS.png';
 import { SOURCES, INSTALL_GUIDES, SYMPTOMS, LED_DIAGNOSTICS, CAN_ERRORS, SUPPORT_CHECKS, QUICK_CHECKLISTS } from './data/manualContent.js';
+import { startInternetSpeedTest } from './lib/internetSpeedTest.js';
 
-const APP_VERSION = '3.0.30';
+const APP_VERSION = '3.0.31';
 const LOCAL_MODE_KEY = 'cta_allow_local_mode';
 const APP_CONTEXT_KEY = 'cta_last_context';
 const FARM_VIEW_KEY = 'cta_farm_view_mode';
@@ -100,6 +101,22 @@ const brDateTime = (v) => {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString('pt-BR');
 };
+const optionalMetric = value => {
+  if(value === '' || value === null || value === undefined) return null;
+  const parsed = Number(String(value).replace(',', '.'));
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : null;
+};
+const internetMeasurementQuality = measurement => {
+  if(!measurement) return {key:'unknown',label:'Sem medição',hint:'Nenhum resultado registrado'};
+  const download=optionalMetric(measurement.download_mbps), upload=optionalMetric(measurement.upload_mbps), latency=optionalMetric(measurement.latencia_ms);
+  const critical=(download!==null&&download<5)||(upload!==null&&upload<1)||(latency!==null&&latency>150);
+  const limited=(download!==null&&download<15)||(upload!==null&&upload<3)||(latency!==null&&latency>80);
+  if(critical)return {key:'critical',label:'Conexão crítica',hint:'Pode limitar suporte e sincronização'};
+  if(limited)return {key:'limited',label:'Conexão limitada',hint:'Use com atenção em operações remotas'};
+  return {key:'good',label:'Conexão adequada',hint:'Condição favorável no momento do teste'};
+};
+const internetMetricLabel = (value, suffix) => value===null||value===undefined||value===''?'-':`${Number(value).toLocaleString('pt-BR',{maximumFractionDigits:1})} ${suffix}`;
+const sortInternetMeasurements = rows => [...(rows||[])].sort((a,b)=>new Date(b.medida_em||b.created_at||0)-new Date(a.medida_em||a.created_at||0));
 const serviceHours = (farm) => {
   if (!farm?.servico_inicio_em) return 0;
   const start = new Date(farm.servico_inicio_em);
@@ -1236,7 +1253,7 @@ const autoServiceStatus = (inicio, fim, fallback = 'Não iniciada') => {
 };
 
 function useData(user, localMode=false){
-  const [fazendas,setFazendas]=useState([]), [equipamentos,setEquipamentos]=useState([]), [visitas,setVisitas]=useState([]), [checklists,setChecklists]=useState([]), [diagnosticos,setDiagnosticos]=useState([]), [planejamentos,setPlanejamentos]=useState([]), [obstaculos,setObstaculos]=useState([]), [testesCobertura,setTestesCobertura]=useState([]), [evidencias,setEvidencias]=useState([]), [fazendaMembros,setFazendaMembros]=useState([]), [dadosRestritos,setDadosRestritos]=useState([]), [integrationLinks,setIntegrationLinks]=useState([]);
+  const [fazendas,setFazendas]=useState([]), [equipamentos,setEquipamentos]=useState([]), [visitas,setVisitas]=useState([]), [checklists,setChecklists]=useState([]), [internetMeasurements,setInternetMeasurements]=useState([]), [diagnosticos,setDiagnosticos]=useState([]), [planejamentos,setPlanejamentos]=useState([]), [obstaculos,setObstaculos]=useState([]), [testesCobertura,setTestesCobertura]=useState([]), [evidencias,setEvidencias]=useState([]), [fazendaMembros,setFazendaMembros]=useState([]), [dadosRestritos,setDadosRestritos]=useState([]), [integrationLinks,setIntegrationLinks]=useState([]);
   const [profiles,setProfiles]=useState([]), [adminLogs,setAdminLogs]=useState([]), [accessGroups,setAccessGroups]=useState([]), [accessGroupMembers,setAccessGroupMembers]=useState([]), [farmGroups,setFarmGroups]=useState([]);
   const [adminLicenseCredentials,setAdminLicenseCredentials]=useState([]), [adminLicensesLoading,setAdminLicensesLoading]=useState(false), [adminLicensesLoaded,setAdminLicensesLoaded]=useState(false), [adminLicensesError,setAdminLicensesError]=useState('');
   const [currentProfile,setCurrentProfile]=useState(null);
@@ -1406,6 +1423,8 @@ function useData(user, localMode=false){
           return;
         }
         setFazendas((tables[0].data||[]).map(normalizeFarmRow)); setEquipamentos(tables[1].data||[]); setVisitas(tables[2].data||[]); setChecklists(tables[3].data||[]); setDiagnosticos(tables[4].data||[]); setPlanejamentos(tables[5].data||[]); setObstaculos(tables[6].data||[]); setTestesCobertura(tables[7].data||[]);
+        const measurementsResult = await supabase.from('medicoes_internet').select('*').order('medida_em',{ascending:false});
+        if(!measurementsResult.error)setInternetMeasurements(measurementsResult.data||[]);else{console.warn('Medições de internet não carregadas:',measurementsResult.error.message);setInternetMeasurements([]);}
         const evidenciasResult = await supabase.from('evidencias_fazenda').select('*').order('created_at',{ascending:false});
         if(!evidenciasResult.error)setEvidencias(await signEvidenceRows(evidenciasResult.data||[]));else{console.warn('Evidências não carregadas:',evidenciasResult.error.message);setEvidencias([]);}
         const membros = await supabase.from('fazenda_membros').select('*, profiles:user_id(id,email,nome,empresa_acesso)').order('created_at',{ascending:true});
@@ -1418,7 +1437,7 @@ function useData(user, localMode=false){
         if(isAppAdminProfile(profile)) await loadAdminDirectory(profile); else { setProfiles([]); setAdminLogs([]); setAdminLicenseCredentials([]); setAdminLicensesError(''); setAdminLicensesLoaded(false); }
         setOk();
       } else {
-        setFazendas(loadLocal('cta_fazendas').map(normalizeFarmRow)); setEquipamentos(loadLocal('cta_equipamentos')); setVisitas(loadLocal('cta_visitas')); setChecklists(loadLocal('cta_checklists')); setDiagnosticos(loadLocal('cta_diagnosticos')); setPlanejamentos(loadLocal('cta_planejamentos')); setObstaculos(loadLocal('cta_obstaculos')); setTestesCobertura(loadLocal('cta_testes_cobertura')); setEvidencias(loadLocal('cta_evidencias')); setFazendaMembros([]); setDadosRestritos(loadLocal('cta_dados_restritos'));
+        setFazendas(loadLocal('cta_fazendas').map(normalizeFarmRow)); setEquipamentos(loadLocal('cta_equipamentos')); setVisitas(loadLocal('cta_visitas')); setChecklists(loadLocal('cta_checklists')); setInternetMeasurements(loadLocal('cta_internet_measurements')); setDiagnosticos(loadLocal('cta_diagnosticos')); setPlanejamentos(loadLocal('cta_planejamentos')); setObstaculos(loadLocal('cta_obstaculos')); setTestesCobertura(loadLocal('cta_testes_cobertura')); setEvidencias(loadLocal('cta_evidencias')); setFazendaMembros([]); setDadosRestritos(loadLocal('cta_dados_restritos'));
         setProfiles([]);
         setAdminLogs([]);
         setAdminLicenseCredentials([]);
@@ -1466,6 +1485,7 @@ function useData(user, localMode=false){
         equipamentos,
         visitas,
         checklists_fazenda: checklists,
+        medicoes_internet: internetMeasurements,
         diagnosticos_realizados: diagnosticos,
         planejamentos_antena: planejamentos,
         obstaculos_cobertura: obstaculos,
@@ -1536,6 +1556,7 @@ function useData(user, localMode=false){
     setEquipamentos(prev=>{const next=prev.filter(row=>row.fazenda_id!==id); if(!cloud) saveLocal('cta_equipamentos',next); return next;});
     setVisitas(prev=>{const next=prev.filter(row=>row.fazenda_id!==id); if(!cloud) saveLocal('cta_visitas',next); return next;});
     setChecklists(prev=>{const next=prev.filter(row=>row.fazenda_id!==id); if(!cloud) saveLocal('cta_checklists',next); return next;});
+    setInternetMeasurements(prev=>{const next=prev.filter(row=>row.fazenda_id!==id); if(!cloud) saveLocal('cta_internet_measurements',next); return next;});
     setDiagnosticos(prev=>{const next=prev.map(row=>row.fazenda_id===id?{...row,fazenda_id:null}:row); if(!cloud) saveLocal('cta_diagnosticos',next); return next;});
     setPlanejamentos(prev=>{const next=prev.filter(row=>row.fazenda_id!==id); if(!cloud) saveLocal('cta_planejamentos',next); return next;});
     setObstaculos(prev=>{const next=prev.filter(row=>row.fazenda_id!==id); if(!cloud) saveLocal('cta_obstaculos',next); return next;});
@@ -1879,12 +1900,13 @@ function useData(user, localMode=false){
   const appAdmin = isAppAdminProfile(currentUserProfile);
   return {
     cloud, loading, dbStatus, testConnection,
-    userId:user?.id, currentUser:currentUserProfile, currentProfile, isAppAdmin:appAdmin, empresaAcesso, allowedCentrais:allowedCentraisForAccess(empresaAcesso), fazendas, equipamentos, visitas, checklists, diagnosticos, planejamentos, obstaculos, testesCobertura, evidencias, fazendaMembros, farmGroups, accessGroups, accessGroupMembers, dadosRestritos, integrationLinks, profiles, adminLogs, adminLicenseCredentials, adminLicensesLoading, adminLicensesLoaded, adminLicensesError,
+    userId:user?.id, currentUser:currentUserProfile, currentProfile, isAppAdmin:appAdmin, empresaAcesso, allowedCentrais:allowedCentraisForAccess(empresaAcesso), fazendas, equipamentos, visitas, checklists, internetMeasurements, diagnosticos, planejamentos, obstaculos, testesCobertura, evidencias, fazendaMembros, farmGroups, accessGroups, accessGroupMembers, dadosRestritos, integrationLinks, profiles, adminLogs, adminLicenseCredentials, adminLicensesLoading, adminLicensesLoaded, adminLicensesError,
     shareFarm, updateFarmMember, removeFarmMember, updateFarmGroup, removeFarmGroup, uploadEvidencias, saveEvidencia, delEvidencia, saveDadosRestritos, saveCurrentProfile, updateCurrentUserPassword, saveAdminProfile, resetAdminUserPassword, saveAccessGroup, addAccessGroupMember, updateAccessGroupMember, removeAccessGroupMember, loadAdminLicenseCredentials, refreshAdminData:()=>Promise.all([loadAdminDirectory(currentProfile),loadAccessGroups()]), promoteFirstAdmin,
     saveFazenda: r => upsert('fazendas', setFazendas, 'cta_fazendas', normalizeFarmRow(withExistingOwner(fazendas,r))),
     saveEquipamento: r => upsert('equipamentos', setEquipamentos, 'cta_equipamentos', withExistingOwner(equipamentos,r)),
     saveVisita: r => upsert('visitas', setVisitas, 'cta_visitas', withExistingOwner(visitas,r)),
     saveChecklist: r => upsert('checklists_fazenda', setChecklists, 'cta_checklists', withExistingOwner(checklists,r)),
+    saveInternetMeasurement: r => upsert('medicoes_internet', setInternetMeasurements, 'cta_internet_measurements', withExistingOwner(internetMeasurements,r)),
     saveDiagnostico: r => upsert('diagnosticos_realizados', setDiagnosticos, 'cta_diagnosticos', withExistingOwner(diagnosticos,r)),
     savePlanejamento: r => upsert('planejamentos_antena', setPlanejamentos, 'cta_planejamentos', withExistingOwner(planejamentos,r)),
     saveObstaculo: r => upsert('obstaculos_cobertura', setObstaculos, 'cta_obstaculos', withExistingOwner(obstaculos,r)),
@@ -1893,6 +1915,7 @@ function useData(user, localMode=false){
     delEquipamento: id => remove('equipamentos', setEquipamentos, 'cta_equipamentos', id),
     delVisita: (id, options) => remove('visitas', setVisitas, 'cta_visitas', id, options),
     delChecklist: id => remove('checklists_fazenda', setChecklists, 'cta_checklists', id),
+    delInternetMeasurement: id => remove('medicoes_internet', setInternetMeasurements, 'cta_internet_measurements', id),
     delPlanejamento: id => remove('planejamentos_antena', setPlanejamentos, 'cta_planejamentos', id),
     delObstaculo: id => remove('obstaculos_cobertura', setObstaculos, 'cta_obstaculos', id),
     delTesteCobertura: id => remove('testes_cobertura', setTestesCobertura, 'cta_testes_cobertura', id)
@@ -3054,9 +3077,9 @@ function FazendaDetalhe({farm,data,onBack}){
   const [servicePeriodsOpen,setServicePeriodsOpen]=useState(false),[serviceSessionEdit,setServiceSessionEdit]=useState(null);
   const [deleteConfirm,setDeleteConfirm]=useState(false),[deletingFarm,setDeletingFarm]=useState(false),[heroMenuOpen,setHeroMenuOpen]=useState(false);
   const access=farmAccess(farm,data);
-  const equips=data.equipamentos.filter(e=>e.fazenda_id===farm.id), visits=data.visitas.filter(v=>v.fazenda_id===farm.id), checks=data.checklists.filter(c=>c.fazenda_id===farm.id), diags=data.diagnosticos.filter(d=>d.fazenda_id===farm.id), evidencias=(data.evidencias||[]).filter(e=>e.fazenda_id===farm.id);
+  const equips=data.equipamentos.filter(e=>e.fazenda_id===farm.id), visits=data.visitas.filter(v=>v.fazenda_id===farm.id), internetMeasurements=(data.internetMeasurements||[]).filter(item=>item.fazenda_id===farm.id), diags=data.diagnosticos.filter(d=>d.fazenda_id===farm.id), evidencias=(data.evidencias||[]).filter(e=>e.fazenda_id===farm.id);
   const administrationAvailable=access.canEdit||access.canManageAccess;
-  const tabs=[['resumo','Resumo',Building2],['checklists','Checklists',ClipboardCheck],['mapa','Instalação',Antenna],['visitas','Visitas',CalendarDays],['evidencias','Evidências',ImageIcon],['relatorio','Relatório',FileText],administrationAvailable&&['administracao','Administração',Settings]].filter(Boolean);
+  const tabs=[['resumo','Resumo',Building2],['mapa','Instalação',Antenna],['visitas','Visitas',CalendarDays],['evidencias','Evidências',ImageIcon],['relatorio','Relatório',FileText],administrationAvailable&&['administracao','Administração',Settings]].filter(Boolean);
   const serviceActive=Boolean(farm.servico_inicio_em&&!farm.servico_fim_em), serviceDone=Boolean(farm.servico_inicio_em&&farm.servico_fim_em), compactHero=tab!=='resumo';
   const canDeleteFarm=access.role==='owner'||access.role==='admin'||data.isAppAdmin;
   const currentResponsible=personName(data.currentUser);
@@ -3198,8 +3221,8 @@ function FazendaDetalhe({farm,data,onBack}){
     </section>
     {!access.canEdit&&<PermissionNotice/>}
     <nav className="tabs farmTabs" role="tablist" aria-label="Seções da fazenda">{tabs.map(([id,label,Icon])=>{const active=tab===id||(tab==='equipamentos'&&id==='mapa');return <button type="button" role="tab" aria-selected={active} key={id} onClick={()=>goTab(id)} className={active?'active':''}><Icon size={17}/>{label}</button>})}</nav>
-    {tab==='resumo'&&<FarmExecutiveSummary farm={farm} visits={visits} checks={checks} diags={diags} equips={equips} evidencias={evidencias} canEdit={access.canEdit} onStart={startService} onFinish={finishService} onEdit={()=>setEdit(true)} onAdjustService={()=>farmServiceSessions(farm,visits).some(session=>session.visit)?setServicePeriodsOpen(true):setServiceModal('adjust')} onNewVisit={openVisitModal} onOpenMap={()=>setTab('mapa')} onNavigate={goTab}/>}
-    {tab==='checklists'&&<ChecklistsFazenda farm={farm} data={data} canEdit={access.canEdit}/>} {(tab==='mapa'||tab==='equipamentos')&&<InstalacaoTecnicaFazenda farm={farm} data={data} canEdit={access.canEdit} view={tab==='equipamentos'?'equipamentos':installationView} onViewChange={next=>{setTab('mapa');setInstallationView(next)}} openNew={()=>setEquipModal({})} onEditEquip={openEquipmentFromMap}/>} {tab==='visitas'&&<VisitasFazenda farm={farm} data={data} canEdit={access.canEdit} openNew={openVisitModal} onStartReturn={startReturnFromVisit}/>} {tab==='evidencias'&&<EvidenciasFazenda farm={farm} data={data} canEdit={access.canEdit}/>} {tab==='relatorio'&&<RelatorioFazenda farm={farm} data={data}/>} {tab==='administracao'&&administrationAvailable&&<AdministracaoFazenda farm={farm} data={data} access={access} section={administrationTab} onSectionChange={setAdministrationTab}/>}
+    {tab==='resumo'&&<FarmExecutiveSummary farm={farm} visits={visits} internetMeasurements={internetMeasurements} diags={diags} equips={equips} evidencias={evidencias} canEdit={access.canEdit} onStart={startService} onFinish={finishService} onEdit={()=>setEdit(true)} onAdjustService={()=>farmServiceSessions(farm,visits).some(session=>session.visit)?setServicePeriodsOpen(true):setServiceModal('adjust')} onNewVisit={openVisitModal} onOpenMap={()=>setTab('mapa')} onNavigate={goTab}/>}
+    {(tab==='mapa'||tab==='equipamentos')&&<InstalacaoTecnicaFazenda farm={farm} data={data} canEdit={access.canEdit} view={tab==='equipamentos'?'equipamentos':installationView} onViewChange={next=>{setTab('mapa');setInstallationView(next)}} openNew={()=>setEquipModal({})} onEditEquip={openEquipmentFromMap}/>} {tab==='visitas'&&<VisitasFazenda farm={farm} data={data} canEdit={access.canEdit} openNew={openVisitModal} onStartReturn={startReturnFromVisit}/>} {tab==='evidencias'&&<EvidenciasFazenda farm={farm} data={data} canEdit={access.canEdit}/>} {tab==='relatorio'&&<RelatorioFazenda farm={farm} data={data}/>} {tab==='administracao'&&administrationAvailable&&<AdministracaoFazenda farm={farm} data={data} access={access} section={administrationTab} onSectionChange={setAdministrationTab}/>}
     <FarmBottomNav farm={farm} tabs={tabs} tab={tab==='equipamentos'?'mapa':tab} setTab={goTab} onBack={onBack} access={access} serviceActive={serviceActive} serviceDone={serviceDone} onStart={startService} onFinish={finishService} onEdit={()=>setEdit(true)} onNewVisit={openVisitModal}/>
     {edit&&access.canEdit&&<FazendaModal farm={farm} data={data} onClose={()=>setEdit(false)} onSave={r=>data.saveFazenda(r)}/>}{serviceModal&&access.canEdit&&<ServiceModal farm={farm} data={data} mode={serviceModal} pendingEquips={equips.filter(isEquipmentPendingInstall)} onClose={()=>setServiceModal(null)} onSave={saveService}/>} {servicePeriodsOpen&&<ServicePeriodsModal farm={farm} visits={visits} canEdit={access.canEdit} onClose={()=>setServicePeriodsOpen(false)} onEditLegacy={()=>{setServicePeriodsOpen(false);setServiceModal('adjust')}} onEditVisit={visit=>{setServicePeriodsOpen(false);setServiceSessionEdit(visit)}}/>}{serviceSessionEdit&&access.canEdit&&<ServiceSessionEditModal farm={farm} visit={serviceSessionEdit} data={data} onClose={()=>setServiceSessionEdit(null)} onSave={saveServiceSession}/>} {equipModal&&access.canEdit&&<EquipModal farm={farm} data={data} equip={equipModal} onClose={()=>setEquipModal(null)} onSave={async(r)=>{const result=await data.saveEquipamento(r);if(result.ok)setEquipModal(null)}}/>}{visitModal&&access.canEdit&&<VisitModal farm={farm} data={data} onClose={()=>setVisitModal(false)} onSave={saveVisitFromDetail}/>} {deleteConfirm&&<DeleteFarmModal farm={farm} busy={deletingFarm} onCancel={()=>setDeleteConfirm(false)} onConfirm={deleteFarm}/>}
   </div>
@@ -3279,7 +3302,7 @@ function AcessosFazenda({farm,data,access,embedded=false}){
   const [recipient,setRecipient]=useState(''),[role,setRole]=useState('viewer'),[busy,setBusy]=useState(false);
   const members=data.fazendaMembros.filter(m=>m.fazenda_id===farm.id);
   const groupLinks=(data.farmGroups||[]).filter(item=>item.fazenda_id===farm.id);
-  const roles=[['viewer','Visualizador','Consulta dados, mapa, visitas e relatórios sem alterar informações.'],['admin','Administrador','Pode editar fazenda, equipamentos, visitas, checklists e relatórios.']];
+  const roles=[['viewer','Visualizador','Consulta dados, mapa, visitas e relatórios sem alterar informações.'],['admin','Administrador','Pode editar fazenda, equipamentos, visitas e relatórios.']];
   const add=async(e)=>{e.preventDefault();setBusy(true);const r=await data.shareFarm(farm,recipient,role);if(r.ok)setRecipient('');setBusy(false)};
   if(!access.canManageAccess)return <section className="panel"><PermissionNotice/></section>;
   return <section className={`${embedded?'administrationSubpanel':'panel'} accessPanel`}>
@@ -3309,7 +3332,7 @@ function FarmDetailGroup({title,Icon,rows=[],children}){
     </div>
   </details>
 }
-function FarmExecutiveSummary({farm,visits,checks,diags,equips,evidencias=[],canEdit,onStart,onFinish,onEdit,onAdjustService,onNewVisit,onOpenMap,onNavigate}){
+function FarmExecutiveSummary({farm,visits,internetMeasurements=[],diags,equips,evidencias=[],canEdit,onStart,onFinish,onEdit,onAdjustService,onNewVisit,onOpenMap,onNavigate}){
   const predicted=num(farm.qtd_colares_prevista), installed=collarInstalled(farm), delivered=collarDelivered(farm), handled=collarHandled(farm);
   const progress=collarProgress(farm);
   const status=farmStatus(farm), active=Boolean(farm.servico_inicio_em&&!farm.servico_fim_em), done=Boolean(farm.servico_inicio_em&&farm.servico_fim_em);
@@ -3321,6 +3344,8 @@ function FarmExecutiveSummary({farm,visits,checks,diags,equips,evidencias=[],can
   const serviceState=active?'Em andamento':serviceSessions.length?'Serviço encerrado':'Não iniciada';
   const serviceHint=active?`Início atual ${brDateTime(farm.servico_inicio_em)}`:serviceSessions.length?`${serviceSessions.length} atendimento(s) • ${totalServiceLabel}`:'Aguardando início';
   const latestVisit=[...visits].sort((a,b)=>new Date(b.data_visita||b.updated_at||b.created_at||0)-new Date(a.data_visita||a.updated_at||a.created_at||0))[0];
+  const latestInternet=sortInternetMeasurements(internetMeasurements)[0];
+  const internetQuality=internetMeasurementQuality(latestInternet);
   const phoneDigits=String(farm.telefone||'').replace(/\D/g,'');
   const alerts=[
     !hasLocation&&{text:'Fazenda sem GPS definido',Icon:MapPinned,tab:'mapa'},
@@ -3347,6 +3372,7 @@ function FarmExecutiveSummary({farm,visits,checks,diags,equips,evidencias=[],can
     serviceSessions.length&&['Atendimentos',serviceSessions.length,CalendarDays],
     responsibleLabel&&['Responsável técnico',responsibleLabel,User],
     ['Última visita',latestVisit?brDate(latestVisit.data_visita||latestVisit.updated_at||latestVisit.created_at):'Sem visita',CalendarDays],
+    latestInternet&&['Última medição de internet',`${internetMetricLabel(latestInternet.download_mbps,'Mbps')} download • ${brDateTime(latestInternet.medida_em)}`,Wifi,true],
     delivered>0&&['Colares entregues ao cliente',delivered,BadgeCheck],
   ].filter(Boolean);
   const notes=[
@@ -3383,7 +3409,7 @@ function FarmExecutiveSummary({farm,visits,checks,diags,equips,evidencias=[],can
         <FarmDetailGroup title="Dados operacionais" Icon={Gauge} rows={operationRows}/>
         <FarmDetailGroup title="Registros e observações" Icon={ClipboardList}>
           <div className="farmRecordShortcuts">
-            <button type="button" onClick={()=>onNavigate?.('checklists')}><span><ClipboardCheck size={17}/>Checklists</span><b>{checks.length}</b><small>Abrir registros</small></button>
+            <button type="button" onClick={()=>onNavigate?.('visitas')}><span><Wifi size={17}/>Internet</span><b>{internetMeasurements.length}</b><small>{latestInternet?internetQuality.label:'Sem medição'}</small></button>
             <article><span><Stethoscope size={17}/>Diagnósticos</span><b>{diags.length}</b><small>Registros técnicos</small></article>
             <button type="button" onClick={()=>onNavigate?.('evidencias')}><span><ImageIcon size={17}/>Evidências</span><b>{evidencias.length}</b><small>Abrir galeria</small></button>
           </div>
@@ -3628,9 +3654,113 @@ function MapaFazenda({farm,data,canEdit=false,onEditEquip,embedded=false}){
     {!all.length&&<Empty icon={MapIcon} title="Nenhum equipamento no mapa" text="Nenhum equipamento com coordenadas nesta fazenda."/>}
   </section>
 }
+function InternetMeasurementModal({farm,visit,visits=[],data,onClose}){
+  const sortedVisits=[...visits].sort((a,b)=>new Date(b.data_visita||b.created_at||0)-new Date(a.data_visita||a.created_at||0));
+  const initialVisit=visit||sortedVisits[0]||null;
+  const connectionApi=typeof navigator!=='undefined'?(navigator.connection||navigator.mozConnection||navigator.webkitConnection):null;
+  const inferredConnection=connectionApi?.type==='cellular'?'4G/5G':connectionApi?.type==='ethernet'?'Cabo':connectionApi?.type==='wifi'?'Wi-Fi':'Wi-Fi';
+  const [mode,setMode]=useState('automatico');
+  const [form,setForm]=useState({
+    visita_id:initialVisit?.id||'',
+    medida_em:dateTimeInput(nowISO()),
+    tecnico:initialVisit?.responsavel_tecnico||personName(data.currentUser)||'',
+    tipo_conexao:inferredConnection,
+    provedor:'',
+    download_mbps:'',
+    upload_mbps:'',
+    latencia_ms:'',
+    jitter_ms:'',
+    observacoes:'',
+    origem:'manual'
+  });
+  const [testing,setTesting]=useState(false),[saving,setSaving]=useState(false),[testStatus,setTestStatus]=useState(''),[testError,setTestError]=useState('');
+  const testRef=useRef(null), mountedRef=useRef(true);
+  const set=(key,value)=>setForm(prev=>({...prev,[key]:value}));
+  const selectedVisit=sortedVisits.find(item=>item.id===form.visita_id)||initialVisit;
+  const preview={download_mbps:optionalMetric(form.download_mbps),upload_mbps:optionalMetric(form.upload_mbps),latencia_ms:optionalMetric(form.latencia_ms),jitter_ms:optionalMetric(form.jitter_ms)};
+  const hasMetrics=[preview.download_mbps,preview.upload_mbps,preview.latencia_ms].some(value=>value!==null);
+  const quality=hasMetrics?internetMeasurementQuality(preview):null;
+  useEffect(()=>()=>{mountedRef.current=false;testRef.current?.cancel?.()},[]);
+  const chooseMode=next=>{
+    if(testing)return;
+    setMode(next);
+    set('origem',next);
+    setTestError('');
+  };
+  const runTest=async()=>{
+    if(testing)return;
+    testRef.current?.cancel?.();
+    setMode('automatico');
+    setTestError('');
+    setTestStatus('Preparando o teste...');
+    setTesting(true);
+    try{
+      const runner=await startInternetSpeedTest({onProgress:setTestStatus});
+      if(!mountedRef.current){runner.cancel();return;}
+      testRef.current=runner;
+      const result=await runner.promise;
+      if(!mountedRef.current)return;
+      setForm(prev=>({...prev,
+        origem:'automatico',
+        medida_em:dateTimeInput(nowISO()),
+        download_mbps:result.downloadMbps??'',
+        upload_mbps:result.uploadMbps??'',
+        latencia_ms:result.latencyMs??'',
+        jitter_ms:result.jitterMs??''
+      }));
+      setTestStatus('Teste concluído. Revise e salve o resultado.');
+    }catch(error){
+      if(!mountedRef.current)return;
+      console.error('[internet-speed-test]',error);
+      setTestError(error?.message||'Não foi possível concluir o teste. Use o lançamento manual.');
+      setTestStatus('');
+    }finally{
+      if(mountedRef.current){setTesting(false);testRef.current=null;}
+    }
+  };
+  const submit=async event=>{
+    event.preventDefault();
+    const metrics={download_mbps:optionalMetric(form.download_mbps),upload_mbps:optionalMetric(form.upload_mbps),latencia_ms:optionalMetric(form.latencia_ms),jitter_ms:optionalMetric(form.jitter_ms)};
+    if([metrics.download_mbps,metrics.upload_mbps,metrics.latencia_ms].every(value=>value===null)){notify('Informe ao menos download, upload ou latência.','warning');return;}
+    if(!form.visita_id){notify('Selecione a visita desta medição.','warning');return;}
+    setSaving(true);
+    const result=await data.saveInternetMeasurement({
+      id:uid(),
+      fazenda_id:farm.id,
+      visita_id:form.visita_id,
+      tecnico:cleanDisplayName(form.tecnico)||selectedVisit?.responsavel_tecnico||personName(data.currentUser)||'',
+      medida_em:toIsoOrNull(form.medida_em)||nowISO(),
+      ...metrics,
+      tipo_conexao:form.tipo_conexao||'',
+      provedor:String(form.provedor||'').trim(),
+      observacoes:String(form.observacoes||'').trim(),
+      origem:form.origem==='automatico'?'automatico':'manual',
+      created_at:nowISO()
+    });
+    setSaving(false);
+    if(result?.ok){notify('Medição de internet registrada na visita.');onClose();}
+  };
+  const close=()=>{testRef.current?.cancel?.();onClose();};
+  return <Modal title="Condição da internet" onClose={close} className="internetMeasurementModal"><form className="form modern internetMeasurementForm" onSubmit={submit}>
+    <div className="internetMeasurementScroll">
+      <div className="internetMeasurementIntro"><span><Wifi size={23}/></span><div><small>Medição opcional de campo</small><b>{farm.nome}</b><p>Registre a condição observada naquele momento. O resultado pode variar ao longo do dia.</p></div></div>
+      <div className="internetModePicker" role="group" aria-label="Forma de medição"><button type="button" className={mode==='automatico'?'active':''} onClick={()=>chooseMode('automatico')}><Gauge size={18}/><span><b>Medir agora</b><small>Teste pelo dispositivo</small></span></button><button type="button" className={mode==='manual'?'active':''} onClick={()=>chooseMode('manual')}><ClipboardPenLine size={18}/><span><b>Inserir resultado</b><small>Speedtest ou outro teste</small></span></button></div>
+      <section className="internetVisitLink"><CalendarDays size={18}/><Field label="Visita vinculada"><select value={form.visita_id} onChange={e=>{set('visita_id',e.target.value);const next=sortedVisits.find(item=>item.id===e.target.value);if(next?.responsavel_tecnico)set('tecnico',next.responsavel_tecnico)}} required>{sortedVisits.map(item=><option value={item.id} key={item.id}>{item.tipo||'Visita'} • {brDate(item.data_visita)}</option>)}</select></Field></section>
+      {mode==='automatico'&&<section className="internetAutomaticTest"><div><Signal size={24}/><span><b>{testing?testStatus||'Testando conexão...':'Teste de velocidade no local'}</b><small>Consome dados da rede e pode levar até 45 segundos.</small></span></div><button type="button" className="btn primary" disabled={testing} onClick={runTest}>{testing?<RefreshCw className="spin" size={17}/>:<Gauge size={17}/>} {testing?'Medindo...':hasMetrics?'Testar novamente':'Iniciar teste'}</button><p><Info size={14}/> A medição usa a rede Cloudflare. Os resultados técnicos são coletados pela Cloudflare para estatísticas agregadas.</p></section>}
+      {testError&&<div className="internetTestError"><CloudOff size={18}/><span><b>Teste não concluído</b>{testError}</span><button type="button" onClick={()=>chooseMode('manual')}>Inserir manualmente</button></div>}
+      <section className="internetMetricsEditor"><div className="internetMetricsTitle"><span>Resultado observado</span>{quality&&<b className={quality.key}><Signal size={14}/>{quality.label}</b>}</div><div className="internetMetricGrid"><Field label="Download (Mbps)" icon={Download}><input type="number" min="0" step="0.1" inputMode="decimal" value={form.download_mbps} onChange={e=>set('download_mbps',e.target.value)} placeholder="Ex.: 25,4"/></Field><Field label="Upload (Mbps)" icon={Upload}><input type="number" min="0" step="0.1" inputMode="decimal" value={form.upload_mbps} onChange={e=>set('upload_mbps',e.target.value)} placeholder="Ex.: 5,2"/></Field><Field label="Latência (ms)" icon={Clock}><input type="number" min="0" step="0.1" inputMode="decimal" value={form.latencia_ms} onChange={e=>set('latencia_ms',e.target.value)} placeholder="Ex.: 48"/></Field><Field label="Jitter (ms)" icon={SignalLow}><input type="number" min="0" step="0.1" inputMode="decimal" value={form.jitter_ms} onChange={e=>set('jitter_ms',e.target.value)} placeholder="Opcional"/></Field></div></section>
+      <section className="internetContextFields"><div className="grid2"><Field label="Tipo de conexão" icon={Wifi}><select value={form.tipo_conexao} onChange={e=>set('tipo_conexao',e.target.value)}><option>Wi-Fi</option><option>Cabo</option><option>4G/5G</option><option>Rádio</option><option>Satélite</option><option>Outro</option></select></Field><Field label="Provedor" icon={Globe2}><input value={form.provedor} onChange={e=>set('provedor',e.target.value)} placeholder="Opcional"/></Field><Field label="Data e hora" icon={Clock}><input type="datetime-local" value={form.medida_em} onChange={e=>set('medida_em',e.target.value)} required/></Field><Field label="Técnico" icon={UserCheck}><input value={form.tecnico} onChange={e=>set('tecnico',e.target.value)} placeholder="Responsável pela medição"/></Field></div><Field label="Observação"><textarea value={form.observacoes} onChange={e=>set('observacoes',e.target.value)} placeholder="Ex.: teste realizado ao lado do roteador, rede oscilando ou chuva intensa."/></Field></section>
+      <div className="internetEvidenceNotice"><ShieldCheck size={17}/><span><b>Registro de condição observada</b>Esta medição documenta um momento específico e não representa garantia permanente da velocidade contratada.</span></div>
+    </div>
+    <div className="visitFormActions"><button type="button" className="btn light" onClick={close} disabled={saving}>Cancelar</button><button className="btn primary" disabled={saving||testing||!hasMetrics}><Save size={18}/>{saving?'Salvando...':'Salvar medição'}</button></div>
+  </form></Modal>;
+}
+
 function VisitasFazenda({farm,data,openNew,onStartReturn,canEdit=true}){
-  const [viewing,setViewing]=useState(null),[editing,setEditing]=useState(null),[photoVisit,setPhotoVisit]=useState(null),[actionsVisit,setActionsVisit]=useState(null),[deleteVisit,setDeleteVisit]=useState(null),[deletingVisit,setDeletingVisit]=useState(false);
+  const [viewing,setViewing]=useState(null),[editing,setEditing]=useState(null),[photoVisit,setPhotoVisit]=useState(null),[internetVisit,setInternetVisit]=useState(null),[actionsVisit,setActionsVisit]=useState(null),[deleteVisit,setDeleteVisit]=useState(null),[deletingVisit,setDeletingVisit]=useState(false);
   const visits=data.visitas.filter(v=>v.fazenda_id===farm.id).sort((a,b)=>new Date(b.data_visita||b.created_at||0)-new Date(a.data_visita||a.created_at||0));
+  const internetMeasurements=sortInternetMeasurements((data.internetMeasurements||[]).filter(item=>item.fazenda_id===farm.id));
+  const latestInternet=internetMeasurements[0], latestInternetQuality=internetMeasurementQuality(latestInternet);
   const openVisit=visits.find(isOpenVisit), pending=visits.filter(v=>[VISIT_STATUS_PENDING,VISIT_STATUS_WAITING_RETURN].includes(visitDisplayStatus(v))), done=visits.filter(v=>[VISIT_STATUS_DONE,VISIT_STATUS_RESOLVED_RETURN].includes(visitDisplayStatus(v))).length, last=visits[0];
   const evidenceCount=id=>(data.evidencias||[]).filter(ev=>ev.visita_id===id).length;
   const visitById=id=>visits.find(v=>v.id===id);
@@ -3661,7 +3791,7 @@ function VisitasFazenda({farm,data,openNew,onStartReturn,canEdit=true}){
     notify('Visita excluída.');
   };
   return <section className="panel visitsPanel">
-    <div className="sectionTitle visitsHead"><div><span className="eyebrow">Campo</span><h2><CalendarDays size={22}/> Visitas</h2></div>{canEdit&&<button className="btn primary" onClick={openNew}><Plus size={17}/> Nova visita</button>}</div>
+    <div className="sectionTitle visitsHead"><div><span className="eyebrow">Campo</span><h2><CalendarDays size={22}/> Visitas</h2></div><div className="visitsHeadActions">{canEdit&&visits.length>0&&<button className="btn light" onClick={()=>setInternetVisit(openVisit||visits[0])}><Wifi size={17}/> Internet</button>}{canEdit&&<button className="btn primary" onClick={openNew}><Plus size={17}/> Nova visita</button>}</div></div>
     {!canEdit&&<PermissionNotice/>}
     <div className="visitSummaryStrip">
       <article className={openVisit?'open':''}><PlayCircle size={18}/><b>{openVisit?1:0}</b><span>aberta</span></article>
@@ -3669,14 +3799,15 @@ function VisitasFazenda({farm,data,openNew,onStartReturn,canEdit=true}){
       <article className={pending.length?'warn':''}><AlertTriangle size={18}/><b>{pending.length}</b><span>pendências</span></article>
       <article><Clock size={18}/><b>{last?brDate(last.data_visita):'-'}</b><span>última visita</span></article>
     </div>
+    <div className={`internetLatestCard ${latestInternetQuality.key}`}><div className="internetLatestIcon"><Wifi size={21}/></div><div><span>Internet registrada</span><b>{latestInternet?latestInternetQuality.label:'Nenhuma medição'}</b><small>{latestInternet?`${internetMetricLabel(latestInternet.download_mbps,'Mbps')} download • ${internetMetricLabel(latestInternet.latencia_ms,'ms')} latência • ${brDateTime(latestInternet.medida_em)}`:'Registre a condição durante uma visita ou instalação.'}</small></div>{latestInternet&&<div className="internetLatestMetrics"><span><Download size={14}/>{internetMetricLabel(latestInternet.download_mbps,'Mbps')}</span><span><Upload size={14}/>{internetMetricLabel(latestInternet.upload_mbps,'Mbps')}</span></div>}</div>
     {openVisit&&<div className="visitOpenBanner"><div><PlayCircle size={20}/><span><b>Visita aberta</b>{openVisit.tipo} iniciada em {brDate(openVisit.data_visita)}</span></div><div>{canEdit&&<button className="btn light" onClick={()=>setPhotoVisit(openVisit)}><Camera size={16}/> Fotos</button>}{canEdit&&<button className="btn primary" onClick={()=>setEditing(openVisit)}><ClipboardPenLine size={16}/> Continuar</button>}</div></div>}
     <div className="visitTimeline">{visits.map(v=>{
-      const tone=visitStatusTone(v), status=visitDisplayStatus(v), hasPending=visitHasOpenPending(v), summary=visitSummaryText(v), photos=evidenceCount(v.id), parent=visitById(v.parent_visit_id), resolvedBy=visitById(v.resolved_by_visit_id), canStartReturn=canEdit&&hasPending&&!isOpenVisit(v)&&!v.resolved_by_visit_id;
+      const tone=visitStatusTone(v), status=visitDisplayStatus(v), hasPending=visitHasOpenPending(v), summary=visitSummaryText(v), photos=evidenceCount(v.id), visitMeasurements=internetMeasurements.filter(item=>item.visita_id===v.id), latestVisitMeasurement=visitMeasurements[0], parent=visitById(v.parent_visit_id), resolvedBy=visitById(v.resolved_by_visit_id), canStartReturn=canEdit&&hasPending&&!isOpenVisit(v)&&!v.resolved_by_visit_id;
       const serviceText=visitServiceText(v);
       return <article className={`visitCard ${tone} isClickable`} key={v.id} role="button" tabIndex={0} aria-label={`Abrir detalhes da visita ${v.tipo} de ${brDate(v.data_visita)}`} onClick={()=>setViewing(v)} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setViewing(v)}}}>
         <div className="visitStateIcon">{tone==='open'?<PlayCircle size={19}/>:hasPending?<AlertTriangle size={19}/>:<CheckCircle2 size={19}/>}</div>
         <div className="visitCardMain">
-          <div className="visitCardTop"><div><h3>{v.tipo}</h3><span><CalendarDays size={13}/>{brDate(v.data_visita)}{photos>0&&<><Camera size={13}/>{photos} foto(s)</>}</span></div><em>{status}</em></div>
+          <div className="visitCardTop"><div><h3>{v.tipo}</h3><span><CalendarDays size={13}/>{brDate(v.data_visita)}{photos>0&&<><Camera size={13}/>{photos} foto(s)</>}{latestVisitMeasurement&&<><Wifi size={13}/>{internetMetricLabel(latestVisitMeasurement.download_mbps,'Mbps')}</>}</span></div><em>{status}</em></div>
           {(parent||resolvedBy)&&<div className="visitRelations">{parent&&<div className="visitReturnLink"><Route size={14}/> Retorno da visita de {brDate(parent.data_visita)}</div>}{resolvedBy&&<div className="visitReturnLink resolved"><CheckCircle2 size={14}/> Resolvida pelo retorno de {brDate(resolvedBy.data_visita)}</div>}</div>}
           {(serviceText||v.responsavel_tecnico)&&<div className="visitCardMeta">{serviceText&&<span><Clock size={14}/>{serviceText}</span>}{v.responsavel_tecnico&&<span><UserCheck size={14}/>{v.responsavel_tecnico}</span>}</div>}
           <p className="visitCardSummary">{summary}</p>
@@ -3685,6 +3816,7 @@ function VisitasFazenda({farm,data,openNew,onStartReturn,canEdit=true}){
             <span className="visitCardHint"><Eye size={14}/> Toque no card para ver</span>
             <div className="visitCardActions">
               {canStartReturn&&<button className="btn primary compact" onClick={()=>onStartReturn?.(v)}><Route size={15}/> Iniciar retorno</button>}
+              {canEdit&&<button className="btn light compact" onClick={()=>setInternetVisit(v)}><Wifi size={15}/> Internet</button>}
               {canEdit&&<button className="btn light compact" onClick={()=>setPhotoVisit(v)}><Camera size={15}/> Fotos</button>}
               {canEdit&&<div className="visitActionWrap"><button type="button" className={`iconBtn visitMoreButton ${actionsVisit===v.id?'active':''}`} aria-label={`Mais ações da visita de ${brDate(v.data_visita)}`} title="Mais ações" onClick={()=>setActionsVisit(current=>current===v.id?null:v.id)}><EllipsisVertical size={18}/></button>{actionsVisit===v.id&&<><button type="button" className="visitActionBackdrop" aria-label="Fechar ações" onClick={()=>setActionsVisit(null)}/><div className="visitActionMenu" role="menu"><button type="button" role="menuitem" onClick={()=>{setActionsVisit(null);setEditing(v)}}><Pencil size={16}/><span><b>Editar visita</b><small>Ajustar dados e horários</small></span></button><button type="button" className="danger" role="menuitem" onClick={()=>{setActionsVisit(null);setDeleteVisit(v)}}><Trash2 size={16}/><span><b>Excluir visita</b><small>Remove este registro</small></span></button></div></>}</div>}
             </div>
@@ -3693,8 +3825,9 @@ function VisitasFazenda({farm,data,openNew,onStartReturn,canEdit=true}){
       </article>
     })}</div>
     {visits.length===0&&<Empty icon={CalendarDays} title="Nenhuma visita registrada" text="Registre instalação, diagnóstico, retorno ou suporte."/>}
-    {viewing&&<VisitDetailModal visit={viewing} visits={visits} evidencias={(data.evidencias||[]).filter(ev=>ev.visita_id===viewing.id)} onClose={()=>setViewing(null)}/>}
+    {viewing&&<VisitDetailModal visit={viewing} visits={visits} internetMeasurements={internetMeasurements.filter(item=>item.visita_id===viewing.id)} evidencias={(data.evidencias||[]).filter(ev=>ev.visita_id===viewing.id)} onClose={()=>setViewing(null)}/>}
     {photoVisit&&canEdit&&<EvidenceUploadModal farm={farm} data={data} visita={photoVisit} onClose={()=>setPhotoVisit(null)}/>}
+    {internetVisit&&canEdit&&<InternetMeasurementModal farm={farm} visit={internetVisit} visits={visits} data={data} onClose={()=>setInternetVisit(null)}/>}
     {editing&&canEdit&&<VisitModal farm={farm} visit={editing} data={data} onClose={()=>setEditing(null)} onSave={async(r)=>{const result=await saveEditedVisit(r);if(result.ok)setEditing(null);return result}}/>}
     {deleteVisit&&canEdit&&<DeleteVisitModal visit={deleteVisit} busy={deletingVisit} onCancel={()=>setDeleteVisit(null)} onConfirm={confirmDeleteVisit}/>}
   </section>
@@ -3718,7 +3851,7 @@ function DeleteVisitModal({visit,busy=false,onCancel,onConfirm}){
     </section>
   </div>
 }
-function VisitDetailModal({visit,visits=[],evidencias=[],onClose}){
+function VisitDetailModal({visit,visits=[],internetMeasurements=[],evidencias=[],onClose}){
   const hasPending=visitHasOpenPending(visit), status=visitDisplayStatus(visit), open=isOpenVisit(visit), parent=visits.find(v=>v.id===visit.parent_visit_id), resolvedBy=visits.find(v=>v.id===visit.resolved_by_visit_id);
   const photos=evidencias.filter(item=>evidenceSrc(item));
   const serviceText=visitServiceText(visit);
@@ -3729,6 +3862,7 @@ function VisitDetailModal({visit,visits=[],evidencias=[],onClose}){
     {resolvedBy&&<section className="visitDetailSection return"><h3>Resolvida por retorno</h3><p>Resolvida pela visita de retorno de {brDate(resolvedBy.data_visita)}.</p></section>}
     {serviceText&&<section className="visitDetailSection"><h3>Atendimento</h3><p>{serviceText}</p></section>}
     <section className="visitDetailSection"><h3>Resumo</h3><p>{visitSummaryText(visit)}</p></section>
+    {internetMeasurements.length>0&&<section className="visitDetailInternet"><h3><Wifi size={17}/> Internet observada</h3>{sortInternetMeasurements(internetMeasurements).map(item=>{const quality=internetMeasurementQuality(item);return <article key={item.id} className={quality.key}><div><b>{quality.label}</b><span>{brDateTime(item.medida_em)}</span></div><div className="visitInternetMetrics"><span><Download size={14}/>{internetMetricLabel(item.download_mbps,'Mbps')}</span><span><Upload size={14}/>{internetMetricLabel(item.upload_mbps,'Mbps')}</span><span><Clock size={14}/>{internetMetricLabel(item.latencia_ms,'ms')}</span><span><SignalLow size={14}/>{internetMetricLabel(item.jitter_ms,'ms')}</span></div><small>{[item.tipo_conexao,item.provedor,item.tecnico].filter(Boolean).join(' • ')}</small>{item.observacoes&&<p>{item.observacoes}</p>}</article>})}</section>}
     {hasPending&&<section className="visitDetailSection pending"><h3>Pendência</h3><p>{visit.pendencias||visit.proxima_acao}</p></section>}
     {photos.length>0&&<section className="visitDetailPhotos"><h3>Fotos da visita</h3><div>{photos.slice(0,4).map(item=><a key={item.id} href={evidenceSrc(item)} target="_blank" rel="noreferrer" aria-label="Abrir foto da visita"><img src={evidenceSrc(item)} alt={item.descricao||item.categoria}/><span><Maximize2 size={14}/> Ampliar</span></a>)}</div></section>}
     {details.length>0&&<section className="visitDetailGrid">{details.map(([label,value,Icon])=><article key={label}><span><Icon size={15}/>{label}</span><b>{value}</b></article>)}</section>}
@@ -3857,7 +3991,7 @@ function VisitModal({farm,visit={},data={},onClose,onSave}){
   </form></Modal>
 }
 
-function ReportPreview({farm,equips,visits,checks,mapped,evidencias=[],model='complete',sections={equip:true,visits:true,checks:true,evidencias:true,pend:true}}){
+function ReportPreview({farm,equips,visits,internetMeasurements=[],mapped,evidencias=[],model='complete',sections={equip:true,visits:true,internet:true,evidencias:true,pend:true}}){
   const farmPoint=farm.latitude&&farm.longitude?[Number(farm.latitude),Number(farm.longitude)]:null;
   const points=[farmPoint,...mapped.map(e=>[Number(e.latitude),Number(e.longitude)])].filter(Boolean);
   const center=points[0]||farmLatLng(farm);
@@ -3883,12 +4017,12 @@ function ReportPreview({farm,equips,visits,checks,mapped,evidencias=[],model='co
     {isSummary?<>
       {sections.pend&&<section className={`reportSection reportPendingSummary ${pendingVisits.length?'hasPending':'clear'}`}><h2>Pendências</h2>{pendingVisits.length?<div>{pendingVisits.map(v=><p key={v.id}><b>{brDate(v.data_visita)} • {v.tipo}:</b> {v.pendencias||v.proxima_acao||'Pendência registrada.'}</p>)}</div>:<p><CheckCircle2 size={17}/> Nenhuma pendência registrada no escopo selecionado.</p>}</section>}
       {sections.evidencias&&<section className="reportSection"><h2>Evidências fotográficas</h2>{evidencias.length?<><div className="reportEvidenceGrid compact">{evidencias.slice(0,previewEvidenceLimit).map(item=><article key={item.id}>{evidenceSrc(item)&&<a href={evidenceSrc(item)} target="_blank" rel="noreferrer" className="reportEvidenceThumbPreview"><img src={evidenceSrc(item)} alt={item.categoria}/></a>}<b>{item.categoria}</b><span>{evidenceLinkedText(item,equips,visits)}</span></article>)}</div>{evidencias.length>previewEvidenceLimit&&<p className="reportMoreCount">+ {evidencias.length-previewEvidenceLimit} evidência(s) selecionada(s) no documento</p>}</>:<p className="sourceText">Nenhuma evidência selecionada para o relatório.</p>}</section>}
-      {sections.checks&&<section className="reportSection"><h2>Checklists</h2>{checks.length?<div className="reportChecklist compact">{checks.map(c=><div key={c.id}><b>{c.titulo}</b><span>{brDate(c.created_at)} • {c.status}</span></div>)}</div>:<p className="sourceText">Nenhum checklist salvo.</p>}</section>}
+      {sections.internet&&<section className="reportSection"><h2>Condição da internet</h2>{internetMeasurements.length?<div className="reportInternetPreview compact">{sortInternetMeasurements(internetMeasurements).slice(0,3).map(item=>{const quality=internetMeasurementQuality(item);return <article key={item.id} className={quality.key}><div><b>{quality.label}</b><span>{brDateTime(item.medida_em)}</span></div><p>{internetMetricLabel(item.download_mbps,'Mbps')} download • {internetMetricLabel(item.upload_mbps,'Mbps')} upload • {internetMetricLabel(item.latencia_ms,'ms')} latência</p><small>{[item.tipo_conexao,item.provedor,item.tecnico].filter(Boolean).join(' • ')}</small></article>})}</div>:<p className="sourceText">Nenhuma medição de internet registrada.</p>}</section>}
     </>:<>
       {sections.equip&&<section className="reportSection"><h2>Equipamentos e coordenadas</h2>{equips.length?<div className="reportEquipmentList">{equips.slice(0,8).map((e,i)=><article key={e.id}><div className="reportEquipIndex">{i+1}</div><div><h3>{e.apelido||e.local_nome||e.tipo}</h3><p>{e.tipo} - {equipmentStatusLabel(e)}</p><dl><div><dt>Local</dt><dd>{e.local_nome||'-'}</dd></div><div><dt>Coordenadas</dt><dd>{e.latitude&&e.longitude?`${Number(e.latitude).toFixed(6)}, ${Number(e.longitude).toFixed(6)}`:'-'}</dd></div><div><dt>Raio</dt><dd>{e.tipo?.includes('4102')?`${Number(e.raio_metros)||75} m`:'-'}</dd></div></dl></div></article>)}</div>:<p className="sourceText">Nenhum equipamento registrado nesta fazenda.</p>}</section>}
       {sections.visits&&<section className="reportSection"><h2>Histórico de visitas</h2>{visits.length?<div className="visit">{visits.slice(0,4).map(v=><article key={v.id}><h3>{brDate(v.data_visita)} - {v.tipo}</h3>{v.responsavel_tecnico&&<p><b>Técnico:</b> {v.responsavel_tecnico}</p>}{v.iniciada_em&&<p><b>Serviço:</b> {brDateTime(v.iniciada_em)} até {brDateTime(v.finalizada_em)} {v.finalizada_em?`(${hoursLabel(sessionHours({start:v.iniciada_em,end:v.finalizada_em}))})`:''}</p>}<p>{v.resumo||'Sem resumo.'}</p>{sections.pend&&visitHasOpenPending(v)&&<p className="reportPending"><b>Pendências:</b> {v.pendencias||v.proxima_acao}</p>}</article>)}</div>:<p className="sourceText">Nenhuma visita registrada.</p>}</section>}
       {sections.evidencias&&<section className="reportSection"><h2>Registro fotográfico</h2>{evidencias.length?<div className="reportEvidenceGrid">{evidencias.slice(0,previewEvidenceLimit).map(item=><article key={item.id}>{evidenceSrc(item)&&<a href={evidenceSrc(item)} target="_blank" rel="noreferrer" className="reportEvidenceThumbPreview"><img src={evidenceSrc(item)} alt={item.categoria}/></a>}<b>{item.categoria}</b><span>{evidenceLinkedText(item,equips,visits)}</span></article>)}</div>:<p className="sourceText">Nenhuma evidência selecionada para o relatório.</p>}</section>}
-      {sections.checks&&<section className="reportSection"><h2>Checklists</h2>{checks.length?<div className="reportChecklist">{checks.slice(0,5).map(c=><div key={c.id}><b>{c.titulo}</b><span>{brDate(c.created_at)} - {c.status}</span></div>)}</div>:<p className="sourceText">Nenhum checklist salvo.</p>}</section>}
+      {sections.internet&&<section className="reportSection"><h2>Condição da internet</h2>{internetMeasurements.length?<div className="reportInternetPreview">{sortInternetMeasurements(internetMeasurements).map(item=>{const quality=internetMeasurementQuality(item);return <article key={item.id} className={quality.key}><div><b>{quality.label}</b><span>{brDateTime(item.medida_em)}</span></div><p>{internetMetricLabel(item.download_mbps,'Mbps')} download • {internetMetricLabel(item.upload_mbps,'Mbps')} upload • {internetMetricLabel(item.latencia_ms,'ms')} latência • {internetMetricLabel(item.jitter_ms,'ms')} jitter</p><small>{[item.tipo_conexao,item.provedor,item.tecnico].filter(Boolean).join(' • ')}</small>{item.observacoes&&<em>{item.observacoes}</em>}</article>})}</div>:<p className="sourceText">Nenhuma medição de internet registrada.</p>}</section>}
     </>}
     <footer className="reportPreviewFooter"><span>Emitido pelo ControlTech Assist</span><b>{reportBrand.name}</b></footer>
   </article>
@@ -3897,11 +4031,11 @@ function ReportPreview({farm,equips,visits,checks,mapped,evidencias=[],model='co
 function RelatorioFazenda({farm,data}){
   const equips=data.equipamentos.filter(e=>e.fazenda_id===farm.id);
   const visits=data.visitas.filter(v=>v.fazenda_id===farm.id);
-  const checks=data.checklists.filter(c=>c.fazenda_id===farm.id);
+  const internetMeasurements=sortInternetMeasurements((data.internetMeasurements||[]).filter(item=>item.fazenda_id===farm.id));
   const mapped=equips.filter(e=>e.latitude&&e.longitude);
   const evidencias=(data.evidencias||[]).filter(e=>e.fazenda_id===farm.id&&e.inclui_relatorio!==false);
   const displayStatus=farmStatus(farm);
-  const [opts,setOpts]=useState({equip:true,visits:true,checks:true,evidencias:true,pend:true});
+  const [opts,setOpts]=useState({equip:true,visits:true,internet:true,evidencias:true,pend:true});
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [moreActionsOpen,setMoreActionsOpen]=useState(false);
   const [visitScope,setVisitScope]=useState('all');
@@ -3917,6 +4051,7 @@ function RelatorioFazenda({farm,data}){
   const selectedVisit=activeVisitId?sortedVisits.find(v=>v.id===activeVisitId):null;
   const reportVisits=visitScope==='single'?(selectedVisit?[selectedVisit]:[]):sortedVisits;
   const reportEvidencias=visitScope==='single'&&activeVisitId?evidencias.filter(e=>e.visita_id===activeVisitId):evidencias;
+  const reportInternetMeasurements=visitScope==='single'&&activeVisitId?internetMeasurements.filter(item=>item.visita_id===activeVisitId):internetMeasurements;
   const reportScopeLabel=visitScope==='single'&&selectedVisit?`${selectedVisit.tipo||'Visita'} - ${brDate(selectedVisit.data_visita)}`:'Geral - todas as visitas';
   const reportServiceSessions=farmServiceSessions(farm,reportVisits), reportFirstStart=firstServiceStart(reportServiceSessions), reportLastEnd=lastServiceEnd(reportServiceSessions), reportServiceTotal=serviceTotalLabel(farm,reportVisits);
   const reportResponsible=serviceResponsibleLabel(farm,reportVisits);
@@ -3925,7 +4060,7 @@ function RelatorioFazenda({farm,data}){
   const reportOptions=[
     ['equip','Equipamentos',Cpu,equips.length],
     ['visits','Visitas',CalendarDays,reportVisits.length],
-    ['checks','Checklists',ClipboardCheck,checks.length],
+    ['internet','Internet',Wifi,reportInternetMeasurements.length],
     ['evidencias','Evidências',ImageIcon,reportEvidencias.length],
     ['pend','Pendências',AlertTriangle,pendingCount]
   ];
@@ -3959,6 +4094,10 @@ function RelatorioFazenda({farm,data}){
       ['VISITAS'],
       ['Data','Tipo','Técnico responsável','Inicio','Fim','Tempo','Resumo','Problemas','Solução','Pendências','Próxima ação'],
       ...reportVisits.map(v=>[v.data_visita,v.tipo,v.responsavel_tecnico||farm.servico_responsavel||'',brDateTime(v.iniciada_em),brDateTime(v.finalizada_em),v.iniciada_em&&v.finalizada_em?hoursLabel(sessionHours({start:v.iniciada_em,end:v.finalizada_em})):'',v.resumo,v.problemas,v.solucao,v.pendencias,v.proxima_acao]),
+      [],
+      ['MEDIÇÕES DE INTERNET'],
+      ['Data e hora','Visita','Técnico','Conexão','Provedor','Download (Mbps)','Upload (Mbps)','Latência (ms)','Jitter (ms)','Origem','Observações'],
+      ...reportInternetMeasurements.map(item=>[brDateTime(item.medida_em),reportVisits.find(visit=>visit.id===item.visita_id)?.tipo||'',item.tecnico||'',item.tipo_conexao||'',item.provedor||'',item.download_mbps??'',item.upload_mbps??'',item.latencia_ms??'',item.jitter_ms??'',item.origem||'',item.observacoes||'']),
       [],
       ['EVIDÊNCIAS'],
       ['Data','Categoria','Descrição','Arquivo','Vínculo'],
@@ -4092,7 +4231,8 @@ function RelatorioFazenda({farm,data}){
     const technicalMapHtml=points.length?`<section class="section mapSection"><h2>Mapa técnico da instalação</h2><div class="mapBox technicalMapPrint">${mapBaseHtml}${markerHtml}</div>${mapStatsHtml}<div class="mapKey">${mapKey}</div></section>`:'';
     const equipmentRows=equips.map((e,i)=>`<tr><td>${i+1}</td><td><b>${safe(e.apelido||e.local_nome||e.tipo)}</b><small>${safe(e.tipo)} - ${safe(equipmentStatusLabel(e))}</small></td><td>${safe(e.local_nome)}</td><td>${e.latitude&&e.longitude?`${Number(e.latitude).toFixed(6)}, ${Number(e.longitude).toFixed(6)}`:'-'}</td><td>${e.tipo?.includes('4102')?`${Number(e.raio_metros)||75} m`:'-'}</td></tr>`).join('');
     const visitRows=reportVisits.map(v=>`<article><h3>${safe(brDate(v.data_visita))} - ${safe(v.tipo)}</h3>${v.responsavel_tecnico?`<p><b>Técnico:</b> ${safe(v.responsavel_tecnico)}</p>`:''}${v.iniciada_em?`<p><b>Serviço:</b> ${safe(brDateTime(v.iniciada_em))} até ${safe(brDateTime(v.finalizada_em))} ${v.finalizada_em?`(${safe(hoursLabel(sessionHours({start:v.iniciada_em,end:v.finalizada_em})))})`:''}</p>`:''}<p>${safe(v.resumo||'Sem resumo.')}</p>${opts.pend&&visitHasOpenPending(v)?`<p class="warn"><b>Pendências:</b> ${safe(v.pendencias||v.proxima_acao)}</p>`:''}${v.solucao?`<p><b>Solução:</b> ${safe(v.solucao)}</p>`:''}</article>`).join('');
-    const checkRows=checks.map(c=>`<tr><td>${safe(brDate(c.created_at))}</td><td>${safe(c.titulo)}</td><td>${safe(c.status)}</td><td>${safe(c.observacoes||'-')}</td></tr>`).join('');
+    const internetRows=reportInternetMeasurements.map(item=>{const quality=internetMeasurementQuality(item);return `<tr><td>${safe(brDateTime(item.medida_em))}</td><td><b>${safe(quality.label)}</b><small>${safe(item.tipo_conexao||'-')} • ${safe(item.provedor||'provedor não informado')}</small></td><td>${safe(internetMetricLabel(item.download_mbps,'Mbps'))}</td><td>${safe(internetMetricLabel(item.upload_mbps,'Mbps'))}</td><td>${safe(internetMetricLabel(item.latencia_ms,'ms'))}</td><td>${safe(item.tecnico||'-')}</td></tr>`}).join('');
+    const internetPrintSectionHtml=`<section class="section"><h2>Condição da internet</h2><table><thead><tr><th>Data e hora</th><th>Condição</th><th>Download</th><th>Upload</th><th>Latência</th><th>Técnico</th></tr></thead><tbody>${internetRows||'<tr><td colspan="6">Nenhuma medição registrada.</td></tr>'}</tbody></table><p class="measurementNote">Medição pontual realizada no local. O resultado pode variar e não representa garantia permanente da velocidade contratada.</p></section>`;
     const evidencePrintItems=reportEvidencias.filter(e=>evidenceSrc(e)).slice(0,8).map((e,i)=>({item:e,src:evidenceSrc(e),anchor:`evidence-full-${i+1}`}));
     const evidenceRows=evidencePrintItems.map(({item,src,anchor},i)=>`<a class="evidenceThumbCard" href="#${anchor}"><figure><img src="${safe(src)}" alt="${safe(item.categoria)}"><figcaption><strong>${safe(item.categoria)}</strong><span>${safe(evidenceLinkedText(item,equips,visits))}</span><small>Imagem ${i+1} • clique para ampliar</small></figcaption></figure></a>`).join('');
     const evidenceSectionHtml=evidenceRows?`<section class="section evidenceSection"><h2>Registro fotográfico da instalação</h2><div class="evidenceGrid">${evidenceRows}</div></section>`:'';
@@ -4106,7 +4246,7 @@ function RelatorioFazenda({farm,data}){
       missingCoords?`${missingCoords} equipamento(s) sem coordenadas no mapa técnico.`:'',
       !reportServiceSessions.length?'Nenhum atendimento com início registrado para produtividade.':reportServiceSessions.some(session=>!session.end)?'Existe atendimento em andamento sem fim registrado.':'',
       opts.pend&&pendingVisits?`${pendingVisits} visita(s) possuem pendências registradas.`:'',
-      !checks.length?'Nenhum checklist salvo para esta fazenda.':''
+      opts.internet&&!reportInternetMeasurements.length?'Nenhuma medição de internet registrada no escopo selecionado.':''
     ].filter(Boolean);
     const attentionHtml=attentionItems.length?`<section class="section attention"><h2>Pontos de atenção</h2><ul>${attentionItems.map(item=>`<li>${safe(item)}</li>`).join('')}</ul></section>`:'';
     const reportBrandCss=`<style>:root{--report-brand:${reportBrand.primary};--report-brand-2:${reportBrand.secondary};--report-brand-soft:${reportBrand.soft};--report-brand-border:${reportBrand.border}}.top{border-bottom-color:var(--report-brand)!important}.brand img{width:76px!important;height:38px!important;object-fit:contain!important;border:1px solid #dbe4ef!important;border-radius:10px!important;background:#fff!important;padding:4px 7px!important}.brand span{color:var(--report-brand)!important}.cover{background:${reportBrand.cover}!important}.cover small{color:#fff!important;opacity:.88}.metric{border-color:var(--report-brand-border)!important;background:var(--report-brand-soft)!important}.metric b{color:var(--report-brand)!important}h2:before{background:var(--report-brand-soft)!important;color:var(--report-brand)!important}.visit article{border-left-color:var(--report-brand)!important}.status{background:rgba(255,255,255,.10)}</style>`;
@@ -4114,15 +4254,18 @@ function RelatorioFazenda({farm,data}){
     const technicalMapCss=`<style>.technicalMapPrint{isolation:isolate}.mapRaster{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:fill!important;display:block!important}.mapTileLayer{position:absolute;inset:0;overflow:hidden;background:#dbe4ef}.mapTileLayer img{position:absolute!important;display:block!important;max-width:none!important;object-fit:fill!important;border:0!important;margin:0!important;padding:0!important}.technicalMapPrint:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,23,42,.02),rgba(15,23,42,.10));pointer-events:none}.printMapMarker{position:absolute;transform:translate(-50%,-92%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:2px;filter:drop-shadow(0 3px 8px rgba(0,0,0,.42))}.printMapMarker>b{display:inline-block;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(255,255,255,.96);border:1px solid #dbe4ef;border-radius:8px;padding:2px 6px;color:#0f172a;font-size:7.4px;line-height:1;font-weight:900}.printMapMarker .equipment-marker{width:27px;height:27px;border-radius:11px 11px 11px 4px;transform:rotate(-45deg);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 7px 18px #0f172a66}.printMapMarker .equipment-marker>span{transform:rotate(45deg);font-size:13px;font-weight:900;color:#fff}.printMapMarker .equipment-marker.antenna{background:linear-gradient(135deg,#16a34a,#22c55e)}.printMapMarker .equipment-marker.processor{background:linear-gradient(135deg,#0f172a,#2563eb)}.printMapMarker .equipment-marker.other{background:linear-gradient(135deg,#f59e0b,#f97316)}.printMapMarker .farm-marker{width:30px;height:30px;border-radius:12px 12px 12px 4px;transform:rotate(-45deg);display:grid;place-items:center;border:2px solid #fff;box-shadow:0 7px 18px #0f172a66;background:linear-gradient(135deg,#0f172a,#0f766e)}.printMapMarker .farm-glyph{width:17px;height:17px;transform:rotate(45deg);fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.mapStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:6px}.mapStats span{border:1px solid #dbe4ef;background:#f8fafc;border-radius:9px;padding:5px 7px;color:#475569;font-size:8.5px}.mapStats b{display:block;color:#0f172a;font-size:11px}.mapKey{margin-top:6px}.mapKey b.farm{background:#0f766e}.mapKey b.antenna{background:#16a34a}.mapKey b.processor{background:#2563eb}.mapKey b.other{background:#f59e0b}@media print{.printMapMarker .equipment-marker{width:24px;height:24px}.printMapMarker .equipment-marker>span{font-size:12px}.printMapMarker .farm-marker{width:27px;height:27px}.printMapMarker .farm-glyph{width:15px;height:15px}.printMapMarker>b{font-size:7px}.mapStats{break-inside:avoid}}</style>`;
     const evidencePrintCss=`<style>.evidenceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:7px}.evidenceThumbCard{color:inherit;text-decoration:none;break-inside:avoid}.evidenceThumbCard figure,figure.evidenceThumbCard{margin:0;border:1px solid #dbe4ef;border-radius:12px;overflow:hidden;background:#f8fafc}.evidenceThumbCard img{width:100%;height:118px;object-fit:cover;display:block}.evidenceThumbCard figcaption{padding:7px 8px}.evidenceThumbCard strong,.evidenceThumbCard span,.evidenceThumbCard small{display:block}.evidenceThumbCard strong{font-size:10px}.evidenceThumbCard span{color:#64748b;font-size:8.8px;line-height:1.35;margin-top:2px}.evidenceThumbCard small{color:var(--report-brand);font-size:8px;font-weight:900;margin-top:5px;text-transform:uppercase;letter-spacing:.04em}.evidenceAppendix{counter-reset:none}.evidenceAppendix h2{margin-top:18px}.evidenceFullPage{break-before:page;page-break-before:always;break-inside:avoid}.evidenceFullPage>div{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;border-bottom:1px solid #dbe4ef;padding-bottom:6px;margin-bottom:8px}.evidenceFullPage b{font-size:13px}.evidenceFullPage span{color:#64748b;font-size:10px;text-align:right}.evidenceFullPage a{display:block}.evidenceFullPage img{width:100%;max-height:235mm;object-fit:contain;border:1px solid #dbe4ef;border-radius:12px;background:#f8fafc;display:block}@media print{.evidenceFullPage img{max-height:222mm}.evidenceThumbCard img{height:112px}}</style>`;
     const printReadyScript=`<script>(()=>{const printNow=()=>setTimeout(()=>window.print(),650);const imgs=Array.from(document.images||[]);if(!imgs.length){printNow();return;}let pending=imgs.filter(img=>!img.complete).length;if(!pending){printNow();return;}let printed=false;const finish=()=>{if(printed)return;printed=true;printNow();};const done=()=>{pending-=1;if(pending<=0)finish();};imgs.forEach(img=>{if(img.complete)return;img.addEventListener('load',done,{once:true});img.addEventListener('error',done,{once:true});});setTimeout(finish,5200);})()</script>`;
-    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório técnico - ${safe(farm.nome)}</title><style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:0;background:#fff;font-size:11.5px;line-height:1.35}.top{display:flex;justify-content:space-between;gap:20px;border-bottom:3px solid #0f172a;padding-bottom:12px;break-inside:avoid}.brand{display:flex;align-items:center;gap:10px}.brand img{width:40px;height:40px}.brand b{font-size:20px}.brand span{display:block;color:#16a34a;font-weight:800}.doccode{text-align:right;color:#64748b}.cover{margin:14px 0;padding:18px;border-radius:16px;background:linear-gradient(135deg,#0f172a,#14532d);color:#fff;break-inside:avoid}.cover small{letter-spacing:.15em;color:#86efac;font-weight:800}.cover h1{font-size:28px;margin:6px 0 3px}.status{display:inline-block;margin-top:8px;padding:6px 10px;border:1px solid #ffffff44;border-radius:999px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0}.box{border:1px solid #dbe4ef;border-radius:10px;padding:8px;background:#f8fafc}.box b,.box span{display:block}.box span{color:#475569;margin-top:2px}.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;break-inside:avoid}.metric{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px;text-align:center}.metric b{font-size:21px;color:#15803d;display:block}h2{font-size:16px;margin:18px 0 7px;border-bottom:1px solid #dbe4ef;padding-bottom:5px}.section{break-inside:auto}.mapBox{position:relative;height:260px;border:1px solid #dbe4ef;border-radius:14px;overflow:hidden;background:#eef2f7;break-inside:avoid}.mapBox img{width:100%;height:100%;object-fit:fill;display:block}.mapPin{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:900;border:2px solid #fff;box-shadow:0 3px 10px #0008;font-size:11px}.mapPin.farm{background:#e11d48}.mapPin.antenna{background:#16a34a}.mapPin.processor{background:#2563eb}.mapPin.other{background:#f59e0b}.mapKey{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:8px;break-inside:avoid}.mapKey div{border:1px solid #dbe4ef;border-radius:10px;padding:7px;display:grid;grid-template-columns:26px 1fr;column-gap:7px}.mapKey b{grid-row:1/3;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff}.mapKey b.farm{background:#e11d48}.mapKey b.antenna{background:#16a34a}.mapKey b.processor{background:#2563eb}.mapKey b.other{background:#f59e0b}.mapKey span{font-weight:800}.mapKey small{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:7px;page-break-inside:auto}tr{break-inside:avoid;page-break-inside:avoid}th{background:#0f172a;color:#fff;text-align:left}th,td{padding:6px;border:1px solid #dbe4ef;vertical-align:top;font-size:10.5px}td small{display:block;color:#64748b;margin-top:2px}.visit article{border-left:4px solid #16a34a;background:#f8fafc;padding:8px 10px;margin:7px 0;break-inside:avoid}.visit h3{margin:0 0 3px}.visit p{margin:3px 0}.warn{background:#fffbeb;border-left:3px solid #f59e0b;padding:5px}.signature{display:grid;grid-template-columns:1fr 1fr;gap:46px;margin-top:42px;break-inside:avoid}.signature div{border-top:1px solid #334155;text-align:center;padding-top:7px;color:#64748b}.footer{margin-top:20px;border-top:1px solid #dbe4ef;padding-top:6px;color:#64748b;display:flex;justify-content:space-between;font-size:10px;break-inside:avoid}@media print{.noPrint{display:none}}</style></head><body><header class="top"><div class="brand"><img src="/app-icon-192.png" alt=""><div><b>ControlTech</b><span>Assist</span></div></div><div class="doccode"><b>RELATÓRIO TÉCNICO</b><br>Emissão: ${safe(new Date().toLocaleString('pt-BR'))}<br>Versão ${APP_VERSION}</div></header><section class="cover"><small>INSTALAÇÃO E CAMPO</small><h1>${safe(farm.nome)}</h1><p>${safe(farm.cidade||'Cidade não informada')} / ${safe(getFarmUF(farm)||'-')}</p><span class="status">${safe(displayStatus)}</span></section><section class="grid"><div class="box"><b>Central</b><span>${safe(centralOfficialName(farm.central))}</span></div><div class="box"><b>Regional</b><span>${safe(farm.regional_nome)}</span></div><div class="box"><b>Veterinário/Apoio</b><span>${safe(farm.veterinario_apoio)}</span></div><div class="box"><b>Responsável</b><span>${safe(farm.responsavel)}</span></div><div class="box"><b>Telefone</b><span>${safe(farm.telefone)}</span></div><div class="box"><b>Endereço</b><span>${safe(farm.endereco)}</span></div><div class="box"><b>Primeiro início</b><span>${safe(brDateTime(reportFirstStart))}</span></div><div class="box"><b>Último fim</b><span>${safe(brDateTime(reportLastEnd))}</span></div><div class="box"><b>Períodos de serviço</b><span>${safe(reportServiceSessions.length||'-')}</span></div><div class="box"><b>Responsável técnico</b><span>${safe(farm.servico_responsavel)}</span></div></section><section class="metrics"><div class="metric"><b>${predicted}</b>Colares previstos</div><div class="metric"><b>${installed}</b>Instalados</div><div class="metric"><b>${delivered}</b>Entregues</div><div class="metric"><b>${equips.length}</b>Equipamentos</div><div class="metric"><b>${safe(reportServiceTotal)}</b>Tempo total</div></section><section class="section"><h2>Resumo executivo</h2><p>${safe('Instalação registrada no ControlTech Assist. Dados restritos e credenciais não entram neste documento.')}</p></section>${opts.equip&&points.length?`<section class="section"><h2>Mapa técnico da instalação</h2><div class="mapBox"><img src="${mapImg}" alt="Mapa técnico">${markerHtml}</div><div class="mapKey">${mapKey}</div></section>`:''}${opts.equip?`<section><h2>Equipamentos e coordenadas</h2><table><thead><tr><th>#</th><th>Equipamento</th><th>Local</th><th>Coordenadas</th><th>Raio</th></tr></thead><tbody>${equipmentRows||'<tr><td colspan="5">Nenhum equipamento registrado.</td></tr>'}</tbody></table></section>`:''}${opts.visits?`<section><h2>Histórico de visitas</h2><div class="visit">${visitRows||'<p>Nenhuma visita registrada.</p>'}</div></section>`:''}${opts.evidencias?evidenceSectionHtml:''}${opts.checks?`<section><h2>Checklists</h2><table><thead><tr><th>Data</th><th>Checklist</th><th>Status</th><th>Observações</th></tr></thead><tbody>${checkRows||'<tr><td colspan="4">Nenhum checklist registrado.</td></tr>'}</tbody></table></section>`:''}<section class="signature"><div>Responsável técnico</div><div>Coordenação / Cliente</div></section><footer class="footer"><span>ControlTech Assist - Documento técnico de campo</span><span>${safe(farm.nome)}</span></footer><script>window.onload=()=>setTimeout(()=>window.print(),350)</script></body></html>`;
+    const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório técnico - ${safe(farm.nome)}</title><style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:0;background:#fff;font-size:11.5px;line-height:1.35}.top{display:flex;justify-content:space-between;gap:20px;border-bottom:3px solid #0f172a;padding-bottom:12px;break-inside:avoid}.brand{display:flex;align-items:center;gap:10px}.brand img{width:40px;height:40px}.brand b{font-size:20px}.brand span{display:block;color:#16a34a;font-weight:800}.doccode{text-align:right;color:#64748b}.cover{margin:14px 0;padding:18px;border-radius:16px;background:linear-gradient(135deg,#0f172a,#14532d);color:#fff;break-inside:avoid}.cover small{letter-spacing:.15em;color:#86efac;font-weight:800}.cover h1{font-size:28px;margin:6px 0 3px}.status{display:inline-block;margin-top:8px;padding:6px 10px;border:1px solid #ffffff44;border-radius:999px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0}.box{border:1px solid #dbe4ef;border-radius:10px;padding:8px;background:#f8fafc}.box b,.box span{display:block}.box span{color:#475569;margin-top:2px}.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;break-inside:avoid}.metric{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px;text-align:center}.metric b{font-size:21px;color:#15803d;display:block}h2{font-size:16px;margin:18px 0 7px;border-bottom:1px solid #dbe4ef;padding-bottom:5px}.section{break-inside:auto}.measurementNote{color:#64748b;font-size:9px}.mapBox{position:relative;height:260px;border:1px solid #dbe4ef;border-radius:14px;overflow:hidden;background:#eef2f7;break-inside:avoid}.mapBox img{width:100%;height:100%;object-fit:fill;display:block}.mapPin{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:900;border:2px solid #fff;box-shadow:0 3px 10px #0008;font-size:11px}.mapPin.farm{background:#e11d48}.mapPin.antenna{background:#16a34a}.mapPin.processor{background:#2563eb}.mapPin.other{background:#f59e0b}.mapKey{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:8px;break-inside:avoid}.mapKey div{border:1px solid #dbe4ef;border-radius:10px;padding:7px;display:grid;grid-template-columns:26px 1fr;column-gap:7px}.mapKey b{grid-row:1/3;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff}.mapKey b.farm{background:#e11d48}.mapKey b.antenna{background:#16a34a}.mapKey b.processor{background:#2563eb}.mapKey b.other{background:#f59e0b}.mapKey span{font-weight:800}.mapKey small{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:7px;page-break-inside:auto}tr{break-inside:avoid;page-break-inside:avoid}th{background:#0f172a;color:#fff;text-align:left}th,td{padding:6px;border:1px solid #dbe4ef;vertical-align:top;font-size:10.5px}td small{display:block;color:#64748b;margin-top:2px}.visit article{border-left:4px solid #16a34a;background:#f8fafc;padding:8px 10px;margin:7px 0;break-inside:avoid}.visit h3{margin:0 0 3px}.visit p{margin:3px 0}.warn{background:#fffbeb;border-left:3px solid #f59e0b;padding:5px}.signature{display:grid;grid-template-columns:1fr 1fr;gap:46px;margin-top:42px;break-inside:avoid}.signature div{border-top:1px solid #334155;text-align:center;padding-top:7px;color:#64748b}.footer{margin-top:20px;border-top:1px solid #dbe4ef;padding-top:6px;color:#64748b;display:flex;justify-content:space-between;font-size:10px;break-inside:avoid}@media print{.noPrint{display:none}}</style></head><body><header class="top"><div class="brand"><img src="/app-icon-192.png" alt=""><div><b>ControlTech</b><span>Assist</span></div></div><div class="doccode"><b>RELATÓRIO TÉCNICO</b><br>Emissão: ${safe(new Date().toLocaleString('pt-BR'))}<br>Versão ${APP_VERSION}</div></header><section class="cover"><small>INSTALAÇÃO E CAMPO</small><h1>${safe(farm.nome)}</h1><p>${safe(farm.cidade||'Cidade não informada')} / ${safe(getFarmUF(farm)||'-')}</p><span class="status">${safe(displayStatus)}</span></section><section class="grid"><div class="box"><b>Central</b><span>${safe(centralOfficialName(farm.central))}</span></div><div class="box"><b>Regional</b><span>${safe(farm.regional_nome)}</span></div><div class="box"><b>Veterinário/Apoio</b><span>${safe(farm.veterinario_apoio)}</span></div><div class="box"><b>Responsável</b><span>${safe(farm.responsavel)}</span></div><div class="box"><b>Telefone</b><span>${safe(farm.telefone)}</span></div><div class="box"><b>Endereço</b><span>${safe(farm.endereco)}</span></div><div class="box"><b>Primeiro início</b><span>${safe(brDateTime(reportFirstStart))}</span></div><div class="box"><b>Último fim</b><span>${safe(brDateTime(reportLastEnd))}</span></div><div class="box"><b>Períodos de serviço</b><span>${safe(reportServiceSessions.length||'-')}</span></div><div class="box"><b>Responsável técnico</b><span>${safe(farm.servico_responsavel)}</span></div></section><section class="metrics"><div class="metric"><b>${predicted}</b>Colares previstos</div><div class="metric"><b>${installed}</b>Instalados</div><div class="metric"><b>${delivered}</b>Entregues</div><div class="metric"><b>${equips.length}</b>Equipamentos</div><div class="metric"><b>${safe(reportServiceTotal)}</b>Tempo total</div></section><section class="section"><h2>Resumo executivo</h2><p>${safe('Instalação registrada no ControlTech Assist. Dados restritos e credenciais não entram neste documento.')}</p></section>${opts.equip&&points.length?`<section class="section"><h2>Mapa técnico da instalação</h2><div class="mapBox"><img src="${mapImg}" alt="Mapa técnico">${markerHtml}</div><div class="mapKey">${mapKey}</div></section>`:''}${opts.equip?`<section><h2>Equipamentos e coordenadas</h2><table><thead><tr><th>#</th><th>Equipamento</th><th>Local</th><th>Coordenadas</th><th>Raio</th></tr></thead><tbody>${equipmentRows||'<tr><td colspan="5">Nenhum equipamento registrado.</td></tr>'}</tbody></table></section>`:''}${opts.visits?`<section><h2>Histórico de visitas</h2><div class="visit">${visitRows||'<p>Nenhuma visita registrada.</p>'}</div></section>`:''}${opts.internet?internetPrintSectionHtml:''}${opts.evidencias?evidenceSectionHtml:''}<section class="signature"><div>Responsável técnico</div><div>Coordenação / Cliente</div></section><footer class="footer"><span>ControlTech Assist - Documento técnico de campo</span><span>${safe(farm.nome)}</span></footer><script>window.onload=()=>setTimeout(()=>window.print(),350)</script></body></html>`;
     const summaryOperationRows=reportVisits.filter(v=>v.resumo||v.solucao||v.problemas).map(v=>`<article><div><b>${safe(v.tipo||'Atendimento')}</b><span>${safe(brDate(v.data_visita))}</span></div><p>${safe(v.resumo||v.solucao||v.problemas)}</p></article>`).join('');
     const summaryEquipmentRows=equips.map((e,i)=>`<tr><td>${i+1}</td><td><b>${safe(e.apelido||e.local_nome||e.tipo)}</b><small>${safe(e.tipo)}</small></td><td>${safe(e.local_nome)}</td><td>${safe(equipmentStatusLabel(e))}</td></tr>`).join('');
     const summaryPendingRows=reportVisits.filter(visitHasOpenPending).map(v=>`<p><b>${safe(`${brDate(v.data_visita)} • ${v.tipo||'Visita'}:`)}</b> ${safe(v.pendencias||v.proxima_acao||'Pendência registrada.')}</p>`).join('');
-    const summaryCheckRows=checks.map(c=>`<tr><td>${safe(brDate(c.created_at))}</td><td>${safe(c.titulo)}</td><td>${safe(c.status)}</td></tr>`).join('');
     const reportPeriodLabel=reportFirstStart||reportLastEnd?`${brDateTime(reportFirstStart)} - ${brDateTime(reportLastEnd)}`:'Sem período registrado';
     const summaryPrintCss=`<style>.summaryMetrics{grid-template-columns:repeat(3,minmax(0,1fr))}.summaryInfo{grid-template-columns:repeat(2,minmax(0,1fr))}.summaryOperationCards{display:grid;gap:6px}.summaryOperationCards article{border:1px solid #dbe4ef;border-left:4px solid var(--report-brand);border-radius:9px;padding:7px 9px;break-inside:avoid}.summaryOperationCards article>div{display:flex;justify-content:space-between;gap:12px}.summaryOperationCards article span{color:#64748b;font-size:9px}.summaryOperationCards p{margin:4px 0 0;color:#334155}.summaryPending{border:1px solid #fed7aa;background:#fff7ed;border-radius:11px;padding:8px 10px;break-inside:avoid}.summaryPending.clear{border-color:#bbf7d0;background:#f0fdf4}.summaryPending p{margin:3px 0}.summaryMeta{display:flex;justify-content:space-between;gap:12px;margin-top:8px;padding-top:6px;border-top:1px solid #dbe4ef;color:#64748b;font-size:9px}@media print{.summaryMetrics{grid-template-columns:repeat(3,minmax(0,1fr))}.summaryOperationCards article,.summaryPending,table tr{break-inside:avoid}}</style>`;
     const summaryHtml=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório resumido - ${safe(farm.nome)}</title><style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:0;background:#fff;font-size:11.5px;line-height:1.35}.top{display:flex;justify-content:space-between;gap:20px;border-bottom:3px solid #0f172a;padding-bottom:12px;break-inside:avoid}.brand{display:flex;align-items:center;gap:10px}.brand img{width:40px;height:40px}.brand b{font-size:20px}.brand span{display:block;color:#16a34a;font-weight:800}.doccode{text-align:right;color:#64748b}.cover{margin:14px 0;padding:18px;border-radius:16px;background:linear-gradient(135deg,#0f172a,#14532d);color:#fff;break-inside:avoid}.cover small{letter-spacing:.15em;color:#86efac;font-weight:800}.cover h1{font-size:28px;margin:6px 0 3px}.status{display:inline-block;margin-top:8px;padding:6px 10px;border:1px solid #ffffff44;border-radius:999px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin:12px 0}.box{border:1px solid #dbe4ef;border-radius:10px;padding:8px;background:#f8fafc}.box b,.box span{display:block}.box span{color:#475569;margin-top:2px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;break-inside:avoid}.metric{border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px;text-align:center}.metric b{font-size:21px;color:#15803d;display:block}h2{font-size:16px;margin:18px 0 7px;border-bottom:1px solid #dbe4ef;padding-bottom:5px}.section{break-inside:auto}.mapBox{position:relative;height:230px;border:1px solid #dbe4ef;border-radius:14px;overflow:hidden;background:#eef2f7;break-inside:avoid}.mapKey{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:8px;break-inside:avoid}.mapKey div{border:1px solid #dbe4ef;border-radius:10px;padding:7px;display:grid;grid-template-columns:26px 1fr;column-gap:7px}.mapKey b{grid-row:1/3;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff}.mapKey b.farm{background:#0f766e}.mapKey b.antenna{background:#16a34a}.mapKey b.processor{background:#2563eb}.mapKey b.other{background:#f59e0b}.mapKey span{font-weight:800}.mapKey small{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:7px}tr{break-inside:avoid}th{background:#0f172a;color:#fff;text-align:left}th,td{padding:6px;border:1px solid #dbe4ef;vertical-align:top;font-size:10.5px}td small{display:block;color:#64748b}.signature{display:grid;grid-template-columns:1fr 1fr;gap:46px;margin-top:32px;break-inside:avoid}.signature div{border-top:1px solid #334155;text-align:center;padding-top:7px;color:#64748b}.footer{margin-top:16px;border-top:1px solid #dbe4ef;padding-top:6px;color:#64748b;display:flex;justify-content:space-between;font-size:10px;break-inside:avoid}</style></head><body><header class="top"><div class="brand"><img src="/app-icon-192.png" alt=""><div><b>ControlTech</b><span>Assist</span></div></div><div class="doccode"><b>RELATÓRIO EXECUTIVO</b><br>Emissão: ${safe(new Date().toLocaleString('pt-BR'))}<br>Versão ${APP_VERSION}</div></header><section class="cover"><small>RESUMO OPERACIONAL</small><h1>${safe(farm.nome)}</h1><p>${safe(farm.cidade||'Cidade não informada')} / ${safe(getFarmUF(farm)||'-')}</p><span class="status">${safe(displayStatus)}</span></section><section class="metrics summaryMetrics"><div class="metric"><b>${predicted}</b>Colares previstos</div><div class="metric"><b>${installed}</b>Instalados</div><div class="metric"><b>${delivered}</b>Entregues</div><div class="metric"><b>${equips.length}</b>Equipamentos</div><div class="metric"><b>${safe(reportServiceTotal)}</b>Tempo em campo</div><div class="metric"><b>${predicted?`${progress}%`:'-'}</b>Progresso</div></section><section class="section"><h2>Informações essenciais</h2><div class="grid summaryInfo"><div class="box"><b>Central</b><span>${safe(centralOfficialName(farm.central))}</span></div><div class="box"><b>Regional</b><span>${safe(farm.regional_nome)}</span></div><div class="box"><b>Responsável da fazenda</b><span>${safe(farm.responsavel)}</span></div><div class="box"><b>Técnico responsável</b><span>${safe(reportResponsible)}</span></div><div class="box"><b>Período do atendimento</b><span>${safe(reportPeriodLabel)}</span></div><div class="box"><b>Atendimentos</b><span>${safe(reportServiceSessions.length)}</span></div></div></section>${opts.visits?`<section class="section"><h2>Resumo da operação</h2><div class="summaryOperationCards">${summaryOperationRows||'<p>Nenhum resumo operacional registrado no escopo selecionado.</p>'}</div></section>`:''}${opts.equip?`<section class="section"><h2>Equipamentos</h2><table><thead><tr><th>#</th><th>Identificação</th><th>Local</th><th>Status</th></tr></thead><tbody>${summaryEquipmentRows||'<tr><td colspan="4">Nenhum equipamento registrado.</td></tr>'}</tbody></table></section>`:''}${opts.equip&&points.length?technicalMapHtml:''}${opts.pend?`<section class="section summaryPending ${pendingVisits?'':'clear'}"><h2>Pendências</h2>${summaryPendingRows||'<p>Nenhuma pendência registrada no escopo selecionado.</p>'}</section>`:''}${opts.evidencias?summaryEvidenceSectionHtml:''}${opts.checks?`<section class="section"><h2>Checklists</h2><table><thead><tr><th>Data</th><th>Checklist</th><th>Status</th></tr></thead><tbody>${summaryCheckRows||'<tr><td colspan="3">Nenhum checklist registrado.</td></tr>'}</tbody></table></section>`:''}<section class="signature"><div>Responsável técnico</div><div>Coordenação / Cliente</div></section><div class="summaryMeta"><span>${safe(reportScopeLabel)}</span><span>${enabledSections}/5 seções • ${reportEvidencias.length} evidência(s)</span></div><footer class="footer"><span>ControlTech Assist - Relatório resumido</span><span>${safe(farm.nome)}</span></footer><script>window.onload=()=>setTimeout(()=>window.print(),350)</script></body></html>`;
-    const polishedHtml=(reportModel==='summary'?summaryHtml:html)
+    const selectedReportHtml=reportModel==='summary'?summaryHtml:html;
+    const reportHtmlWithInternet=reportModel==='summary'&&opts.internet
+      ? selectedReportHtml.replace('<section class="signature">',`${internetPrintSectionHtml}<section class="signature">`)
+      : selectedReportHtml;
+    const polishedHtml=reportHtmlWithInternet
       .replace('<script>window.onload=()=>setTimeout(()=>window.print(),350)</script>',printReadyScript)
       .replace('</head>',`${printPolish}${reportBrandCss}${technicalMapCss}${evidencePrintCss}${summaryPrintCss}</head>`)
       .replace('<img src="/app-icon-192.png" alt=""><div><b>ControlTech</b><span>Assist</span></div>',`<img src="${safe(reportLogo)}" alt=""><div><b>${safe(reportBrand.name)}</b><span>ControlTech Assist</span></div>`)
@@ -4156,7 +4299,7 @@ function RelatorioFazenda({farm,data}){
         <div className="reportMoreActions"><button type="button" className={`btn light iconOnly ${moreActionsOpen?'active':''}`} onClick={()=>{setMoreActionsOpen(v=>!v);setFiltersOpen(false)}} aria-label="Mais ações" title="Mais ações"><EllipsisVertical size={19}/></button>{moreActionsOpen&&<div className="reportSecondaryMenu"><button type="button" onClick={()=>{exportTsv();setMoreActionsOpen(false)}}><FileDown size={17}/><span><b>Exportar dados</b><small>Arquivo TSV para planilhas</small></span></button></div>}</div>
       </div>
     </div>
-    <div className={`reportPreviewShell ${previewExpanded?'expanded':''}`}><div className="reportPreviewTitle noPrint"><div><span>Prévia do documento</span><b>{farm.nome} • {modelLabel}</b></div><button type="button" onClick={()=>setPreviewExpanded(v=>!v)} aria-label={previewExpanded?'Reduzir prévia':'Ampliar prévia'} title={previewExpanded?'Reduzir prévia':'Ampliar prévia'}>{previewExpanded?<Minimize2 size={17}/>:<Maximize2 size={17}/>}</button></div><div className="reportPreviewViewport"><ReportPreview farm={farm} equips={equips} visits={reportVisits} checks={checks} mapped={mapped} evidencias={reportEvidencias} model={reportModel} sections={opts}/></div></div>
+    <div className={`reportPreviewShell ${previewExpanded?'expanded':''}`}><div className="reportPreviewTitle noPrint"><div><span>Prévia do documento</span><b>{farm.nome} • {modelLabel}</b></div><button type="button" onClick={()=>setPreviewExpanded(v=>!v)} aria-label={previewExpanded?'Reduzir prévia':'Ampliar prévia'} title={previewExpanded?'Reduzir prévia':'Ampliar prévia'}>{previewExpanded?<Minimize2 size={17}/>:<Maximize2 size={17}/>}</button></div><div className="reportPreviewViewport"><ReportPreview farm={farm} equips={equips} visits={reportVisits} internetMeasurements={reportInternetMeasurements} mapped={mapped} evidencias={reportEvidencias} model={reportModel} sections={opts}/></div></div>
   </section>}
 function CoberturaAssist(){const [tipo,setTipo]=useState('interna'),[comp,setComp]=useState(120),[larg,setLarg]=useState(40),[obst,setObst]=useState('medio'); const raio=tipo==='externa'?250:75; const diam=raio*2; const precisa=Math.max(1,Math.ceil(num(comp)/diam)*Math.ceil(num(larg)/diam)); const risco=obst==='alto'?'Alto':obst==='medio'?'Médio':'Baixo'; return <section className="panel"><div className="sectionTitle"><h2><Ruler size={20}/> Planejador rápido de antena</h2><span className="pill">apoio de campo</span></div><div className="grid4"><Field label="Tipo"><select value={tipo} onChange={e=>setTipo(e.target.value)}><option value="interna">Interna</option><option value="externa">Externa</option></select></Field><Field label="Comprimento aproximado (m)"><input type="number" value={comp} onChange={e=>setComp(e.target.value)}/></Field><Field label="Largura aproximada (m)"><input type="number" value={larg} onChange={e=>setLarg(e.target.value)}/></Field><Field label="Obstáculos"><select value={obst} onChange={e=>setObst(e.target.value)}><option value="baixo">Baixo</option><option value="medio">Médio</option><option value="alto">Alto/metálico</option></select></Field></div><div className="coverageResult"><RadioTower size={28}/><div><b>Estimativa inicial: {precisa} antena(s)</b><span>Raio usado: {raio} m • risco de interferência: {risco}. Validar com Reader/Tags analysis antes de encerrar.</span></div></div></section>}
 
