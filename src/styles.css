@@ -12732,6 +12732,23 @@ button.execCard.execMapCard:hover {
   margin: 0;
 }
 
+.adminLicenseDirectoryTitle {
+  gap: 14px;
+}
+
+.adminLicenseHeaderActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.adminLicenseHeaderActions .btn {
+  min-height: 40px;
+  padding: 9px 12px;
+}
+
 .adminLicenseTable {
   display: grid;
   border: 1px solid #dbe4ef;
@@ -12766,6 +12783,10 @@ button.execCard.execMapCard:hover {
 
 .adminLicenseTable > article.duplicate {
   background: linear-gradient(90deg, #fff7ed, #fff 42%);
+}
+
+.adminLicenseTable > article.pending:not(.duplicate) {
+  background: linear-gradient(90deg, #fffbeb, #fff 42%);
 }
 
 .adminLicenseFarm {
@@ -12903,6 +12924,8 @@ button.execCard.execMapCard:hover {
 .adminLicenseStatus {
   display: flex;
   justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .adminLicenseStatus .status {
@@ -13101,6 +13124,25 @@ button.execCard.execMapCard:hover {
   .adminLicenseError .btn {
     width: 100%;
     margin-left: 0;
+  }
+
+  .adminLicenseDirectoryTitle {
+    align-items: stretch;
+  }
+
+  .adminLicenseHeaderActions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .adminLicenseHeaderActions .pill {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .adminLicenseHeaderActions .btn {
+    width: 100%;
   }
 
   .adminLicenseSecurity {
