@@ -25,7 +25,7 @@ import urusLogo from '../LOGO_URUS.png';
 import { SOURCES, INSTALL_GUIDES, SYMPTOMS, LED_DIAGNOSTICS, CAN_ERRORS, SUPPORT_CHECKS, QUICK_CHECKLISTS } from './data/manualContent.js';
 import { startInternetSpeedTest } from './lib/internetSpeedTest.js';
 
-const APP_VERSION = '3.0.32';
+const APP_VERSION = '3.0.33';
 const LOCAL_MODE_KEY = 'cta_allow_local_mode';
 const APP_CONTEXT_KEY = 'cta_last_context';
 const FARM_VIEW_KEY = 'cta_farm_view_mode';
@@ -2089,7 +2089,7 @@ function App(){
     {view==='mapa-atuacao' && <MapaAtuacaoPage data={data} onOpen={goFarm} onBack={()=>setMainView('fazendas')}/>}
     {view==='suporte' && <SuporteTecnico data={data}/>}
     {(view==='produtividade'||view==='relatorios') && <Produtividade data={data} onOpen={goFarm} initialSection={view==='relatorios'?'relatorios':'visao'}/>}
-    {view==='gerencial' && <GerencialUsuarios data={data}/>}
+    {view==='gerencial' && <GerencialUsuarios data={data} onOpenFarm={goFarm}/>}
     {view==='fazenda' && selectedFarm && <FazendaDetalhe farm={selectedFarm} data={data} onBack={()=>setMainView('fazendas')}/>}
   </main>{view!=='fazenda'&&<BottomNav view={view} setView={setMainView} user={user} localMode={localMode} onLogout={logout} isAdmin={showGerencial}/>}</div>;
 }
@@ -4392,7 +4392,7 @@ function ProductivityLineChart({rows,suffix=' h',decimals=1}){
   </svg></div>
 }
 
-function GerencialUsuarios({data}){
+function GerencialUsuarios({data,onOpenFarm}){
   const [section,setSection]=useState('usuarios'),[q,setQ]=useState(''),[central,setCentral]=useState('Todas'),[role,setRole]=useState('Todos'),[status,setStatus]=useState('Todos');
   const loadedRef=useRef(false);
   useEffect(()=>{
@@ -4434,16 +4434,16 @@ function GerencialUsuarios({data}){
   const profileById=Object.fromEntries(users.map(profile=>[profile.id,profile]));
   const resetFilters=()=>{setQ('');setCentral('Todas');setRole('Todos');setStatus('Todos')};
   return <div className="adminUsersPage">
-    <PageHead eyebrow="Gerencial" title="Administração do app">
-      <button className="btn light" onClick={()=>section==='licencas'?data.loadAdminLicenseCredentials?.():data.refreshAdminData?.()}><RefreshCw size={18}/> Atualizar</button>
-    </PageHead>
     <section className="adminHero">
       <div>
         <span className="eyebrow">Controle de acesso</span>
         <h2><ShieldCheck size={25}/> Administração do app</h2>
         <p>Gerencie perfis individuais e grupos reutilizáveis de acesso sem compartilhar contas ou senhas.</p>
       </div>
-      <div className="adminHeroBadge"><b>{APP_ROLE_LABELS[normalizeAppRole(data.currentUser?.app_role)]||'Administrador'}</b><span>{centralOfficialName(data.currentUser?.empresa_acesso)}</span></div>
+      <div className="adminHeroSide">
+        <div className="adminHeroBadge"><b>{APP_ROLE_LABELS[normalizeAppRole(data.currentUser?.app_role)]||'Administrador'}</b><span>{centralOfficialName(data.currentUser?.empresa_acesso)}</span></div>
+        <button type="button" className="btn adminHeroRefresh" onClick={()=>section==='licencas'?data.loadAdminLicenseCredentials?.():data.refreshAdminData?.()}><RefreshCw size={17}/> Atualizar</button>
+      </div>
     </section>
     <div className="adminSectionTabs" role="tablist" aria-label="Áreas gerenciais">
       <button type="button" role="tab" aria-selected={section==='usuarios'} className={section==='usuarios'?'active':''} onClick={()=>setSection('usuarios')}><UserCheck size={18}/><span><b>Usuários</b><small>Contas e permissões</small></span></button>
@@ -4479,19 +4479,27 @@ function GerencialUsuarios({data}){
     </div>
     </>}
     {section==='grupos'&&<AccessGroupsPanel data={data}/>}
-    {section==='licencas'&&<AdminLicensesPanel data={data}/>}
+    {section==='licencas'&&<AdminLicensesPanel data={data} onOpenFarm={onOpenFarm}/>}
   </div>
 }
 
-function AdminLicensesPanel({data}){
+function AdminLicensesPanel({data,onOpenFarm}){
   const [query,setQuery]=useState(''),[central,setCentral]=useState('Todas'),[usage,setUsage]=useState('Todos'),[revealed,setRevealed]=useState(()=>new Set()),[editing,setEditing]=useState(null);
-  const requestedRef=useRef(false);
   useEffect(()=>{
-    if(!requestedRef.current&&!data.adminLicensesLoaded&&!data.adminLicensesLoading){
-      requestedRef.current=true;
+    data.loadAdminLicenseCredentials?.();
+    let lastRefresh=Date.now();
+    const refresh=()=>{
+      if(document.visibilityState==='hidden'||Date.now()-lastRefresh<1000)return;
+      lastRefresh=Date.now();
       data.loadAdminLicenseCredentials?.();
-    }
-  },[data.adminLicensesLoaded,data.adminLicensesLoading]);
+    };
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[]);
   const rows=data.adminLicenseCredentials||[];
   const hasValue=value=>Boolean(String(value||'').trim());
   const licenseKey=value=>normalizeText(value).replace(/[^a-z0-9]/g,'');
@@ -4503,18 +4511,21 @@ function AdminLicensesPanel({data}){
   };
   const centralOptions=[...new Set(rows.map(row=>row.central).filter(Boolean))].sort((a,b)=>centralOfficialName(a).localeCompare(centralOfficialName(b),'pt-BR'));
   const search=normalizeText(query);
-  const filtered=rows.filter(row=>{
-    const hasLicense=hasValue(row.numero_licenca),hasDomain=hasValue(row.sistema);
-    const duplicates=Number(row.license_usage_count||0)>1;
+  const scopeRows=rows.filter(row=>{
     const matchesSearch=!search||normalizeText([row.numero_licenca,row.fazenda_nome,row.sistema,row.usuario_service,row.cidade,row.estado_uf,row.central].join(' ')).includes(search);
     const matchesCentral=central==='Todas'||row.central===central;
-    const matchesUsage=usage==='Todos'||(usage==='Completas'&&hasLicense&&hasDomain)||(usage==='Pendentes'&&(!hasLicense||!hasDomain))||(usage==='Duplicadas'&&duplicates)||(usage==='Sem licença'&&!hasLicense)||(usage==='Sem domínio'&&!hasDomain);
-    return matchesSearch&&matchesCentral&&matchesUsage;
+    return matchesSearch&&matchesCentral;
   });
-  const licensedRows=rows.filter(row=>hasValue(row.numero_licenca));
-  const pendingRows=rows.filter(row=>missingFieldsFor(row).length);
+  const filtered=scopeRows.filter(row=>{
+    const hasLicense=hasValue(row.numero_licenca),hasDomain=hasValue(row.sistema);
+    const duplicates=Number(row.license_usage_count||0)>1;
+    const matchesUsage=usage==='Todos'||(usage==='Com licença'&&hasLicense)||(usage==='Completas'&&hasLicense&&hasDomain)||(usage==='Pendentes'&&(!hasLicense||!hasDomain))||(usage==='Duplicadas'&&duplicates)||(usage==='Sem licença'&&!hasLicense)||(usage==='Sem domínio'&&!hasDomain);
+    return matchesUsage;
+  });
+  const licensedRows=scopeRows.filter(row=>hasValue(row.numero_licenca));
+  const pendingRows=scopeRows.filter(row=>missingFieldsFor(row).length);
   const duplicateKeys=new Set(licensedRows.filter(row=>Number(row.license_usage_count||0)>1).map(row=>licenseKey(row.numero_licenca)));
-  const domainCount=new Set(rows.map(row=>normalizeText(row.sistema)).filter(Boolean)).size;
+  const domainCount=new Set(scopeRows.map(row=>normalizeText(row.sistema)).filter(Boolean)).size;
   const togglePassword=id=>setRevealed(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next});
   const copyValue=async(label,value)=>{
     if(!String(value||'').trim()){notify(`${label} não informado.`,'warning');return;}
@@ -4551,15 +4562,15 @@ function AdminLicensesPanel({data}){
   const resetFilters=()=>{setQuery('');setCentral('Todas');setUsage('Todos')};
   return <div className="adminLicensesPage">
     <div className="adminKpis licenseKpis">
-      <article><KeyRound size={20}/><span>Licenças em uso</span><b>{licensedRows.length}</b><small>{new Set(licensedRows.map(row=>licenseKey(row.numero_licenca))).size} número(s) único(s)</small></article>
-      <article><Building2 size={20}/><span>Fazendas</span><b>{rows.length}</b><small>{domainCount} domínio(s) cadastrado(s)</small></article>
-      <article className={pendingRows.length?'attention':''}><ClipboardX size={20}/><span>Pendências</span><b>{pendingRows.length}</b><small>sem licença ou domínio</small></article>
-      <article className={duplicateKeys.size?'attention':''}><AlertTriangle size={20}/><span>Duplicadas</span><b>{duplicateKeys.size}</b><small>{duplicateKeys.size?'revisão recomendada':'nenhuma repetição'}</small></article>
+      <button type="button" className={usage==='Com licença'?'active':''} aria-pressed={usage==='Com licença'} onClick={()=>setUsage('Com licença')} title="Mostrar fazendas com licença"><KeyRound size={20}/><span>Licenças em uso</span><b>{licensedRows.length}</b><small>{new Set(licensedRows.map(row=>licenseKey(row.numero_licenca))).size} número(s) único(s)</small></button>
+      <button type="button" className={usage==='Todos'?'active':''} aria-pressed={usage==='Todos'} onClick={()=>setUsage('Todos')} title="Mostrar todas as fazendas do filtro"><Building2 size={20}/><span>Fazendas</span><b>{scopeRows.length}</b><small>{domainCount} domínio(s) cadastrado(s)</small></button>
+      <button type="button" className={`${pendingRows.length?'attention ':''}${usage==='Pendentes'?'active':''}`.trim()} aria-pressed={usage==='Pendentes'} onClick={()=>setUsage('Pendentes')} title="Mostrar fazendas com dados pendentes"><ClipboardX size={20}/><span>Pendências</span><b>{pendingRows.length}</b><small>sem licença ou domínio</small></button>
+      <button type="button" className={`${duplicateKeys.size?'attention ':''}${usage==='Duplicadas'?'active':''}`.trim()} aria-pressed={usage==='Duplicadas'} onClick={()=>setUsage('Duplicadas')} title="Mostrar licenças duplicadas"><AlertTriangle size={20}/><span>Duplicadas</span><b>{duplicateKeys.size}</b><small>{duplicateKeys.size?'revisão recomendada':'nenhuma repetição'}</small></button>
     </div>
     <section className="panel adminFilters adminLicenseFilters">
       <div className="adminSearch"><Search size={18}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar licença, fazenda, domínio ou usuário service" autoComplete="off"/></div>
       <select value={central} onChange={event=>setCentral(event.target.value)} aria-label="Filtrar licenças por central"><option>Todas</option>{centralOptions.map(item=><option key={item} value={item}>{centralOfficialName(item)}</option>)}</select>
-      <select value={usage} onChange={event=>setUsage(event.target.value)} aria-label="Filtrar situação da licença"><option>Todos</option><option>Completas</option><option>Pendentes</option><option>Duplicadas</option><option>Sem licença</option><option>Sem domínio</option></select>
+      <select value={usage} onChange={event=>setUsage(event.target.value)} aria-label="Filtrar situação da licença"><option>Todos</option><option>Com licença</option><option>Completas</option><option>Pendentes</option><option>Duplicadas</option><option>Sem licença</option><option>Sem domínio</option></select>
       <button type="button" className="btn light" onClick={resetFilters}>Limpar</button>
     </section>
     {query&&<div className={`adminLicenseLookup ${filtered.length?'found':'empty'}`} role="status">{filtered.length?<><BadgeCheck size={18}/><span><b>{filtered.length} registro(s) encontrado(s)</b><small>Confira abaixo em quais fazendas a licença ou credencial está sendo utilizada.</small></span></>:<><AlertTriangle size={18}/><span><b>Nenhum registro encontrado</b><small>Essa licença não aparece nas credenciais disponíveis para sua central.</small></span></>}</div>}
@@ -4579,7 +4590,7 @@ function AdminLicensesPanel({data}){
               <span><small>Usuário service</small><b>{row.usuario_service||'Não informado'}</b>{row.usuario_service&&<button type="button" onClick={()=>copyValue('Usuário service',row.usuario_service)} title="Copiar usuário service"><Copy size={14}/></button>}</span>
               <span><small>Senha service</small><b className="adminLicensePassword">{row.senha_service?(visible?row.senha_service:'••••••••••'):'Não informada'}</b>{row.senha_service&&<><button type="button" onClick={()=>togglePassword(rowKey)} title={visible?'Ocultar senha':'Mostrar senha'} aria-label={`${visible?'Ocultar':'Mostrar'} senha de ${row.fazenda_nome}`}>{visible?<EyeOff size={15}/>:<Eye size={15}/>}</button><button type="button" onClick={()=>copyValue('Senha service',row.senha_service)} title="Copiar senha"><Copy size={14}/></button></>}</span>
             </div>
-            <div className="adminLicenseStatus" role="cell"><div className="adminLicenseStatusBadges">{duplicateCount>1&&<span className="status danger"><AlertTriangle size={13}/> Em {duplicateCount} fazendas</span>}{!hasLicense&&<span className="status warn">Sem licença</span>}{!hasDomain&&<span className="status warn">Sem domínio</span>}{hasLicense&&hasDomain&&duplicateCount<=1&&<span className="status ok"><CheckCircle2 size={13}/> Dados completos</span>}</div><button type="button" className="btn light adminLicenseEdit" onClick={()=>setEditing(row)} aria-label={`Editar licença e credenciais de ${row.fazenda_nome}`}><Pencil size={15}/> Editar</button></div>
+            <div className="adminLicenseStatus" role="cell"><div className="adminLicenseStatusBadges">{duplicateCount>1&&<span className="status danger"><AlertTriangle size={13}/> Em {duplicateCount} fazendas</span>}{!hasLicense&&<span className="status warn">Sem licença</span>}{!hasDomain&&<span className="status warn">Sem domínio</span>}{hasLicense&&hasDomain&&duplicateCount<=1&&<span className="status ok"><CheckCircle2 size={13}/> Dados completos</span>}</div><div className="adminLicenseRowActions"><button type="button" className="btn light adminLicenseOpen" onClick={()=>onOpenFarm?.(row.fazenda_id)} aria-label={`Abrir fazenda ${row.fazenda_nome}`}><Building2 size={15}/> Abrir fazenda</button><button type="button" className="btn light adminLicenseEdit" onClick={()=>setEditing(row)} aria-label={`Editar licença e credenciais de ${row.fazenda_nome}`}><Pencil size={15}/> Editar</button></div></div>
           </article>
         })}
       </div>}

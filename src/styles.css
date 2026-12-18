@@ -12017,19 +12017,71 @@ button.execCard.execMapCard:hover {
   font-weight: 850;
 }
 
+.adminHeroSide {
+  min-width: 180px;
+  display: grid;
+  gap: 9px;
+}
+
+.adminHeroRefresh {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+}
+
+.adminHeroRefresh:hover {
+  border-color: rgba(255, 255, 255, .3);
+  background: rgba(255, 255, 255, .16);
+}
+
 .adminKpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
-.adminKpis article {
+.adminKpis article,
+.adminKpis > button {
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: 20px;
   padding: 15px;
   background: linear-gradient(180deg, #fff, #f8fafc);
   box-shadow: 0 12px 30px rgba(15, 23, 42, .05);
+}
+
+.adminKpis > button {
+  position: relative;
+  appearance: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+
+.adminKpis > button:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--brand, #0f766e) 42%, var(--line));
+  box-shadow: 0 16px 34px rgba(15, 23, 42, .09);
+}
+
+.adminKpis > button.active {
+  border-color: var(--brand, #0f766e);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand3, #ecfdf5) 78%, transparent), 0 16px 34px rgba(15, 23, 42, .08);
+}
+
+.adminKpis > button.active::after {
+  content: '';
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand, #0f766e);
 }
 
 .adminKpis svg {
@@ -12696,12 +12748,12 @@ button.execCard.execMapCard:hover {
   gap: 16px;
 }
 
-.adminKpis.licenseKpis article.attention {
+.adminKpis.licenseKpis .attention {
   border-color: #fed7aa;
   background: linear-gradient(180deg, #fff, #fff7ed);
 }
 
-.adminKpis.licenseKpis article.attention svg {
+.adminKpis.licenseKpis .attention svg {
   color: #ea580c;
 }
 
@@ -12992,6 +13044,25 @@ button.execCard.execMapCard:hover {
   font-size: 12px;
 }
 
+.adminLicenseRowActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.adminLicenseRowActions .btn {
+  width: auto;
+  min-height: 36px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  font-size: 12px;
+}
+
+.adminLicenseOpen {
+  color: var(--brand, #0f766e);
+}
+
 .adminLicenseModal {
   width: min(720px, 100%);
 }
@@ -13232,6 +13303,10 @@ button.execCard.execMapCard:hover {
     width: 100%;
   }
 
+  .adminHeroSide {
+    width: 100%;
+  }
+
   .adminKpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -13355,6 +13430,13 @@ button.execCard.execMapCard:hover {
 
   .adminLicenseStatusBadges { justify-content: flex-start; }
 
+  .adminLicenseRowActions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .adminLicenseRowActions .btn,
   .adminLicenseEdit { width: 100%; }
 
   .adminLicenseError {
@@ -13407,6 +13489,10 @@ button.execCard.execMapCard:hover {
 
 @media (max-width: 420px) {
   .adminKpis {
+    grid-template-columns: 1fr;
+  }
+
+  .adminLicenseRowActions {
     grid-template-columns: 1fr;
   }
 
