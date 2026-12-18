@@ -25,7 +25,7 @@ import urusLogo from '../LOGO_URUS.png';
 import { SOURCES, INSTALL_GUIDES, SYMPTOMS, LED_DIAGNOSTICS, CAN_ERRORS, SUPPORT_CHECKS, QUICK_CHECKLISTS } from './data/manualContent.js';
 import { startInternetSpeedTest } from './lib/internetSpeedTest.js';
 
-const APP_VERSION = '3.0.31';
+const APP_VERSION = '3.0.32';
 const LOCAL_MODE_KEY = 'cta_allow_local_mode';
 const APP_CONTEXT_KEY = 'cta_last_context';
 const FARM_VIEW_KEY = 'cta_farm_view_mode';
@@ -1371,6 +1371,57 @@ function useData(user, localMode=false){
     return {ok:true,data:rows||[]};
   }
 
+  async function saveAdminLicenseCredentials(row){
+    if(!cloud || !isAppAdminProfile(currentProfile)){
+      notify('Acesso gerencial não disponível para esta conta.','warning');
+      return {ok:false};
+    }
+    if(!row?.fazenda_id){
+      notify('Fazenda não informada para atualizar as credenciais.','error');
+      return {ok:false};
+    }
+    const payload={
+      p_fazenda_id:row.fazenda_id,
+      p_sistema:String(row.sistema||'').trim(),
+      p_usuario_service:String(row.usuario_service||'').trim(),
+      p_senha_service:String(row.senha_service||''),
+      p_numero_licenca:String(row.numero_licenca||'').trim()
+    };
+    const {data:savedId,error}=await supabase.rpc('save_admin_license_credentials',payload);
+    if(error){
+      console.warn('Credenciais administrativas não atualizadas:',error.message);
+      notify(`Não foi possível atualizar as credenciais: ${error.message}`,'error');
+      return {ok:false,error};
+    }
+    await loadAdminLicenseCredentials(currentProfile);
+    setDadosRestritos(prev=>{
+      const current=prev.find(item=>item.fazenda_id===row.fazenda_id);
+      const saved={
+        ...(current||{}),
+        id:savedId||current?.id||uid(),
+        user_id:current?.user_id||user?.id,
+        fazenda_id:row.fazenda_id,
+        sistema:payload.p_sistema,
+        usuario_service:payload.p_usuario_service,
+        senha_service:payload.p_senha_service,
+        numero_licenca:payload.p_numero_licenca,
+        observacoes_restritas:current?.observacoes_restritas||'',
+        created_at:current?.created_at||nowISO(),
+        updated_at:nowISO()
+      };
+      return current?prev.map(item=>item.fazenda_id===row.fazenda_id?saved:item):[saved,...prev];
+    });
+    await recordAdminLog('license_credentials_updated',null,{
+      fazenda_id:row.fazenda_id,
+      dominio_cadastrado:Boolean(payload.p_sistema),
+      usuario_service_cadastrado:Boolean(payload.p_usuario_service),
+      senha_service_cadastrada:Boolean(payload.p_senha_service),
+      numero_licenca_cadastrado:Boolean(payload.p_numero_licenca)
+    });
+    notify('Licença e credenciais atualizadas.');
+    return {ok:true};
+  }
+
   async function loadAccessGroups(){
     if(!cloud){
       setAccessGroups([]);
@@ -1901,7 +1952,7 @@ function useData(user, localMode=false){
   return {
     cloud, loading, dbStatus, testConnection,
     userId:user?.id, currentUser:currentUserProfile, currentProfile, isAppAdmin:appAdmin, empresaAcesso, allowedCentrais:allowedCentraisForAccess(empresaAcesso), fazendas, equipamentos, visitas, checklists, internetMeasurements, diagnosticos, planejamentos, obstaculos, testesCobertura, evidencias, fazendaMembros, farmGroups, accessGroups, accessGroupMembers, dadosRestritos, integrationLinks, profiles, adminLogs, adminLicenseCredentials, adminLicensesLoading, adminLicensesLoaded, adminLicensesError,
-    shareFarm, updateFarmMember, removeFarmMember, updateFarmGroup, removeFarmGroup, uploadEvidencias, saveEvidencia, delEvidencia, saveDadosRestritos, saveCurrentProfile, updateCurrentUserPassword, saveAdminProfile, resetAdminUserPassword, saveAccessGroup, addAccessGroupMember, updateAccessGroupMember, removeAccessGroupMember, loadAdminLicenseCredentials, refreshAdminData:()=>Promise.all([loadAdminDirectory(currentProfile),loadAccessGroups()]), promoteFirstAdmin,
+    shareFarm, updateFarmMember, removeFarmMember, updateFarmGroup, removeFarmGroup, uploadEvidencias, saveEvidencia, delEvidencia, saveDadosRestritos, saveCurrentProfile, updateCurrentUserPassword, saveAdminProfile, resetAdminUserPassword, saveAccessGroup, addAccessGroupMember, updateAccessGroupMember, removeAccessGroupMember, loadAdminLicenseCredentials, saveAdminLicenseCredentials, refreshAdminData:()=>Promise.all([loadAdminDirectory(currentProfile),loadAccessGroups()]), promoteFirstAdmin,
     saveFazenda: r => upsert('fazendas', setFazendas, 'cta_fazendas', normalizeFarmRow(withExistingOwner(fazendas,r))),
     saveEquipamento: r => upsert('equipamentos', setEquipamentos, 'cta_equipamentos', withExistingOwner(equipamentos,r)),
     saveVisita: r => upsert('visitas', setVisitas, 'cta_visitas', withExistingOwner(visitas,r)),
@@ -4433,7 +4484,7 @@ function GerencialUsuarios({data}){
 }
 
 function AdminLicensesPanel({data}){
-  const [query,setQuery]=useState(''),[central,setCentral]=useState('Todas'),[usage,setUsage]=useState('Todos'),[revealed,setRevealed]=useState(()=>new Set());
+  const [query,setQuery]=useState(''),[central,setCentral]=useState('Todas'),[usage,setUsage]=useState('Todos'),[revealed,setRevealed]=useState(()=>new Set()),[editing,setEditing]=useState(null);
   const requestedRef=useRef(false);
   useEffect(()=>{
     if(!requestedRef.current&&!data.adminLicensesLoaded&&!data.adminLicensesLoading){
@@ -4528,14 +4579,46 @@ function AdminLicensesPanel({data}){
               <span><small>Usuário service</small><b>{row.usuario_service||'Não informado'}</b>{row.usuario_service&&<button type="button" onClick={()=>copyValue('Usuário service',row.usuario_service)} title="Copiar usuário service"><Copy size={14}/></button>}</span>
               <span><small>Senha service</small><b className="adminLicensePassword">{row.senha_service?(visible?row.senha_service:'••••••••••'):'Não informada'}</b>{row.senha_service&&<><button type="button" onClick={()=>togglePassword(rowKey)} title={visible?'Ocultar senha':'Mostrar senha'} aria-label={`${visible?'Ocultar':'Mostrar'} senha de ${row.fazenda_nome}`}>{visible?<EyeOff size={15}/>:<Eye size={15}/>}</button><button type="button" onClick={()=>copyValue('Senha service',row.senha_service)} title="Copiar senha"><Copy size={14}/></button></>}</span>
             </div>
-            <div className="adminLicenseStatus" role="cell">{duplicateCount>1&&<span className="status danger"><AlertTriangle size={13}/> Em {duplicateCount} fazendas</span>}{!hasLicense&&<span className="status warn">Sem licença</span>}{!hasDomain&&<span className="status warn">Sem domínio</span>}{hasLicense&&hasDomain&&duplicateCount<=1&&<span className="status ok"><CheckCircle2 size={13}/> Dados completos</span>}</div>
+            <div className="adminLicenseStatus" role="cell"><div className="adminLicenseStatusBadges">{duplicateCount>1&&<span className="status danger"><AlertTriangle size={13}/> Em {duplicateCount} fazendas</span>}{!hasLicense&&<span className="status warn">Sem licença</span>}{!hasDomain&&<span className="status warn">Sem domínio</span>}{hasLicense&&hasDomain&&duplicateCount<=1&&<span className="status ok"><CheckCircle2 size={13}/> Dados completos</span>}</div><button type="button" className="btn light adminLicenseEdit" onClick={()=>setEditing(row)} aria-label={`Editar licença e credenciais de ${row.fazenda_nome}`}><Pencil size={15}/> Editar</button></div>
           </article>
         })}
       </div>}
       {!data.adminLicensesLoading&&!data.adminLicensesError&&!filtered.length&&<Empty icon={KeyRound} title={rows.length?'Nenhum registro no filtro':'Nenhuma fazenda disponível'} text={rows.length?'Ajuste a busca ou limpe os filtros para visualizar outros registros.':'As fazendas permitidas para sua central aparecerão aqui.'}/>}
     </section>
     <p className="adminLicenseSecurity"><ShieldCheck size={16}/> Área exclusiva para administradores. Senhas permanecem ocultas até uma ação explícita.</p>
+    {editing&&<AdminLicenseEditor row={editing} onClose={()=>setEditing(null)} onSave={data.saveAdminLicenseCredentials}/>}
   </div>
+}
+
+function AdminLicenseEditor({row,onClose,onSave}){
+  const [form,setForm]=useState({
+    fazenda_id:row.fazenda_id,
+    numero_licenca:row.numero_licenca||'',
+    sistema:row.sistema||'',
+    usuario_service:row.usuario_service||'service',
+    senha_service:row.senha_service||''
+  });
+  const [showPassword,setShowPassword]=useState(false),[saving,setSaving]=useState(false);
+  const set=(key,value)=>setForm(current=>({...current,[key]:value}));
+  const submit=async event=>{
+    event.preventDefault();
+    setSaving(true);
+    const result=await onSave(form);
+    setSaving(false);
+    if(result?.ok)onClose();
+  };
+  return <Modal title="Editar licença e credenciais" onClose={onClose} className="adminLicenseModal">
+    <form className="adminLicenseEditForm" onSubmit={submit}>
+      <div className="adminLicenseEditFarm"><span><Building2 size={20}/></span><div><small>Fazenda</small><b>{row.fazenda_nome||'Fazenda sem nome'}</b><em>{[row.cidade,row.estado_uf].filter(Boolean).join(' / ')||'Local não informado'} • {centralOfficialName(row.central)}</em></div></div>
+      <div className="adminLicenseEditGrid">
+        <Field label="Número da licença"><input value={form.numero_licenca} onChange={event=>set('numero_licenca',event.target.value)} placeholder="Chave ou licença" autoComplete="off"/></Field>
+        <Field label="Domínio / sistema"><input value={form.sistema} onChange={event=>set('sistema',event.target.value)} placeholder="Ex.: fazenda.vpu-online.com" autoCapitalize="none" spellCheck="false" autoComplete="off"/></Field>
+        <Field label="Usuário service"><input value={form.usuario_service} onChange={event=>set('usuario_service',event.target.value)} placeholder="service" autoCapitalize="none" spellCheck="false" autoComplete="off"/></Field>
+        <Field label="Senha service"><div className="adminLicensePasswordField"><input type={showPassword?'text':'password'} value={form.senha_service} onChange={event=>set('senha_service',event.target.value)} placeholder="Senha de serviço" autoComplete="new-password"/><button type="button" onClick={()=>setShowPassword(value=>!value)} aria-label={showPassword?'Ocultar senha':'Mostrar senha'} title={showPassword?'Ocultar senha':'Mostrar senha'}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></Field>
+      </div>
+      <footer className="adminLicenseEditActions"><button type="button" className="btn light" onClick={onClose} disabled={saving}>Cancelar</button><button type="submit" className="btn primary" disabled={saving}><Save size={17}/>{saving?'Salvando...':'Salvar alterações'}</button></footer>
+    </form>
+  </Modal>
 }
 
 function AccessGroupsPanel({data}){

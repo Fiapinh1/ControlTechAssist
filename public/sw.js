@@ -1,4 +1,4 @@
-const VERSION = '3.0.31';
+const VERSION = '3.0.32';
 const CACHE_NAME = `controltech-assist-${VERSION}`;
 
 self.addEventListener('install', (event) => {

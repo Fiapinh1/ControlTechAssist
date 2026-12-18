@@ -12065,7 +12065,7 @@ button.execCard.execMapCard:hover {
 
 .adminFilters {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) 180px 180px 160px auto;
+  grid-template-columns: minmax(220px, 1.4fr) repeat(3, minmax(120px, .65fr)) auto;
   gap: 10px;
   align-items: center;
   margin-bottom: 0;
@@ -12108,7 +12108,7 @@ button.execCard.execMapCard:hover {
 
 .adminGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -12116,6 +12116,11 @@ button.execCard.execMapCard:hover {
 .adminUsersPanel,
 .adminAuditPanel {
   margin-bottom: 0;
+}
+
+.adminUsersPanel {
+  min-width: 0;
+  container-type: inline-size;
 }
 
 .adminUserList {
@@ -12186,6 +12191,7 @@ button.execCard.execMapCard:hover {
   font-size: 13px;
   font-weight: 800;
   overflow-wrap: anywhere;
+  flex-wrap: wrap;
 }
 
 .adminUserMain span b {
@@ -12198,6 +12204,7 @@ button.execCard.execMapCard:hover {
 
 .adminUserStatus {
   grid-area: status;
+  min-width: 0;
   display: flex;
   justify-content: flex-end;
   gap: 7px;
@@ -12206,6 +12213,7 @@ button.execCard.execMapCard:hover {
 
 .adminUserControls {
   grid-area: controls;
+  min-width: 0;
   display: grid;
   grid-template-columns: 1fr 1fr 128px;
   gap: 8px;
@@ -12235,6 +12243,7 @@ button.execCard.execMapCard:hover {
   background: #f8fafc;
   color: #0f172a;
   font-weight: 850;
+  min-width: 0;
 }
 
 .adminToggle button.active {
@@ -12255,6 +12264,7 @@ button.execCard.execMapCard:hover {
 
 .adminUserActions {
   grid-area: actions;
+  min-width: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -12265,10 +12275,40 @@ button.execCard.execMapCard:hover {
   min-height: 42px;
   padding: 10px 12px;
   border-radius: 13px;
+  white-space: normal;
+  text-align: center;
+}
+
+@container (max-width: 820px) {
+  .adminUserCard {
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-areas:
+      "avatar main"
+      "status status"
+      "controls controls"
+      "actions actions";
+  }
+
+  .adminUserStatus,
+  .adminUserActions {
+    justify-content: flex-start;
+  }
+}
+
+@container (max-width: 560px) {
+  .adminUserControls {
+    grid-template-columns: 1fr;
+  }
+
+  .adminUserActions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
 }
 
 .adminAuditList {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 10px;
 }
 
@@ -12365,6 +12405,7 @@ button.execCard.execMapCard:hover {
 .adminSectionTabs b,
 .adminSectionTabs small {
   display: block;
+  min-width: 0;
 }
 
 .adminSectionTabs b {
@@ -12376,6 +12417,7 @@ button.execCard.execMapCard:hover {
   margin-top: 2px;
   font-size: 11px;
   font-weight: 750;
+  overflow-wrap: anywhere;
 }
 
 .accessGroupsPage {
@@ -12730,6 +12772,8 @@ button.execCard.execMapCard:hover {
 
 .adminLicenseDirectory {
   margin: 0;
+  min-width: 0;
+  container-type: inline-size;
 }
 
 .adminLicenseDirectoryTitle {
@@ -12923,13 +12967,195 @@ button.execCard.execMapCard:hover {
 
 .adminLicenseStatus {
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.adminLicenseStatusBadges {
+  display: flex;
   justify-content: flex-end;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.adminLicenseStatus .status {
+.adminLicenseStatusBadges .status {
   white-space: nowrap;
+}
+
+.adminLicenseEdit {
+  width: auto;
+  min-height: 36px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  font-size: 12px;
+}
+
+.adminLicenseModal {
+  width: min(720px, 100%);
+}
+
+.adminLicenseEditForm {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+}
+
+.adminLicenseEditFarm {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--brand-line, #dbe4ef);
+  border-radius: 18px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--brand3, #ecfdf5) 62%, #fff);
+}
+
+.adminLicenseEditFarm > span {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  color: var(--brand, #0f766e);
+  background: #fff;
+}
+
+.adminLicenseEditFarm div,
+.adminLicenseEditFarm b,
+.adminLicenseEditFarm small,
+.adminLicenseEditFarm em {
+  display: block;
+  min-width: 0;
+}
+
+.adminLicenseEditFarm small {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.adminLicenseEditFarm b {
+  margin-top: 2px;
+  color: #0f172a;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.adminLicenseEditFarm em {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.adminLicenseEditGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.adminLicenseEditGrid .field {
+  min-width: 0;
+}
+
+.adminLicensePasswordField {
+  position: relative;
+}
+
+.adminLicensePasswordField input {
+  padding-right: 50px;
+}
+
+.adminLicensePasswordField button {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: #64748b;
+  background: #f1f5f9;
+  transform: translateY(-50%);
+}
+
+.adminLicenseEditActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 16px;
+}
+
+.adminLicenseEditActions .btn {
+  width: auto;
+}
+
+@container (max-width: 950px) {
+  .adminLicenseTableHead,
+  .adminLicenseTable > article {
+    grid-template-columns: minmax(210px, .9fr) minmax(170px, .6fr) minmax(260px, 1fr);
+  }
+
+  .adminLicenseTableHead > span:last-child,
+  .adminLicenseStatus {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+  }
+
+  .adminLicenseStatusBadges {
+    justify-content: flex-start;
+  }
+
+  .adminLicenseAccess {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container (max-width: 680px) {
+  .adminLicenseTableHead {
+    display: none;
+  }
+
+  .adminLicenseTable {
+    border: 0;
+    gap: 10px;
+    overflow: visible;
+    background: transparent;
+  }
+
+  .adminLicenseTable > article {
+    grid-template-columns: 1fr;
+    gap: 13px;
+    border: 1px solid #dbe4ef;
+    border-radius: 17px;
+    background: #fff;
+  }
+
+  .adminLicenseAccess > span {
+    border-left: 0;
+    border-top: 1px solid #e2e8f0;
+    padding: 8px 0 0;
+  }
+
+  .adminLicenseStatus {
+    grid-column: auto;
+    align-items: stretch;
+  }
+
+  .adminLicenseEdit {
+    width: 100%;
+  }
 }
 
 .adminLicenseSecurity {
@@ -12986,8 +13212,10 @@ button.execCard.execMapCard:hover {
   .adminLicenseTableHead > span:last-child,
   .adminLicenseStatus {
     grid-column: 1 / -1;
-    justify-content: flex-start;
+    align-items: flex-start;
   }
+
+  .adminLicenseStatusBadges { justify-content: flex-start; }
 
   .adminLicenseAccess {
     grid-template-columns: 1fr;
@@ -13028,15 +13256,23 @@ button.execCard.execMapCard:hover {
     width: 100%;
   }
 
-  .adminSectionTabs,
   .adminKpis.groupKpis,
   .accessGroupForm,
   .accessGroupGrid {
     grid-template-columns: 1fr;
   }
 
+  .adminSectionTabs {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+  }
+
   .adminSectionTabs button {
+    flex: 0 0 min(230px, 78vw);
     justify-content: flex-start;
+    scroll-snap-align: start;
   }
 
   .accessGroupDirectory > .sectionTitle,
@@ -13114,7 +13350,12 @@ button.execCard.execMapCard:hover {
 
   .adminLicenseStatus {
     grid-column: auto;
+    align-items: stretch;
   }
+
+  .adminLicenseStatusBadges { justify-content: flex-start; }
+
+  .adminLicenseEdit { width: 100%; }
 
   .adminLicenseError {
     align-items: flex-start;
@@ -13148,6 +13389,19 @@ button.execCard.execMapCard:hover {
   .adminLicenseSecurity {
     align-items: flex-start;
     text-align: left;
+  }
+
+  .adminLicenseEditGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .adminLicenseEditActions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .adminLicenseEditActions .btn {
+    width: 100%;
   }
 }
 
